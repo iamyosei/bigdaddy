@@ -12,13 +12,13 @@ Before `git push`, the hook compares the head recorded as reviewed in isolation 
 
 ## PreToolUse (Bash, Monitor, terminal execution tools, and merge or direct-write MCP tools), topic-merge-guard
 
-The hook blocks agent tool calls that put changes into the default branch. It derives the default branch from the repository (for a git push destination, `origin/HEAD`, or `gh repo view` if it is absent; for `gh pr merge`, `gh repo view`). It also blocks when it cannot derive the default branch.
+The hook blocks agent tool calls that put changes into the default branch. It derives the default branch from the repository (for a git push destination, `origin/HEAD`, then `git ls-remote`, then gh; gh means `gh repo view`, or `gh api repos/<owner>/<repo>` where GraphQL is unavailable, as in cloud sessions). It also blocks when it cannot derive the default branch.
 
 What it blocks.
 
 - Pushes aimed at the default branch. `git push` and `git subtree push`. It blocks them even when a record exists. It also checks the settings `push.default=matching` and `remote.*.push`.
 - `gh pr merge` whose base is the default branch. This includes `--auto`. It also includes the form `gh pr -R <repo> merge`.
-- `/merge`, `mergePullRequest` and `enablePullRequestAutoMerge` in `gh api`, and direct writes to `git/refs`, `contents`, `updateRef` and similar. This includes multi-line input and here-documents.
+- `/merge`, `mergePullRequest` and auto-merge in `gh api`, other than the REST merge below, and direct writes to `git/refs`, `contents`, `updateRef` and similar. This includes multi-line input and here-documents.
 - MCP tools that merge, and direct-write MCP tools whose destination is the default branch or cannot be read.
 
 A `gh pr merge` whose base is anything else (a topic branch) passes only when all three of the following hold.
@@ -26,6 +26,8 @@ A `gh pr merge` whose base is anything else (a topic branch) passes only when al
 - The head SHA of the PR matches the record of `review-stamp.sh`.
 - The call pins that SHA with `--match-head-commit`.
 - The call is not chained with any command other than cd.
+
+Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f sha=<SHA>` passes under the same conditions, with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or printf are not checked, unless the command runs text as a command (sh, eval, xargs, command substitution).
 
 Other handling.
 
