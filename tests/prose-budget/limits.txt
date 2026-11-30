@@ -1,7 +1,7 @@
 # <上限の文字数> <リポジトリ直下からのパス>。パスの昇順。扱いは docs/development.md の "Prose limits" 節。
 5826 README.md
 2937 docs/development.md
-4929 docs/hooks.md
+5019 docs/hooks.md
 11689 docs/internals.md
 4182 docs/setup.md
 6606 docs/workflow.md

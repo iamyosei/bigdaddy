@@ -405,6 +405,29 @@ expect_deny "reader: echo of a command substitution: denied" "echo \$(gh pr merg
 expect_deny "reader: grep output into xargs: denied" "grep -l x f | xargs gh pr merge" "$r"
 expect_deny "reader: rg --pre runs a command: denied" "rg --pre 'gh pr merge 12' x" "$r"
 expect_deny "quotes: edit then merge inside bash -c: denied" "bash -c 'gh pr edit 12 --base main; gh pr merge 12 --match-head-commit $sha'" "$r"
+# レビューで見つかった抜け道: コメントの ' や $'...' で引用符が閉じないまま、後ろの行が grep・echo の行に入る
+FAKE_GH_BASE=main; export FAKE_GH_BASE
+expect_deny "comment: apostrophe in a comment after echo, then push main: denied" "echo done # it's ok
+git push origin main" "$r"
+expect_deny "comment: apostrophe in a comment after rg, then push HEAD:main: denied" "rg -n foo docs # won't match
+git push origin HEAD:main" "$r"
+expect_deny "comment: apostrophe in a comment after echo, then merge base=main: denied" "echo merging # it's reviewed
+gh pr merge 5 --match-head-commit $sha" "$r"
+expect_deny "comment: apostrophe after printf, then gh api merge base=main: denied" "printf 'x\n' # don't wait
+gh api -X PUT repos/o/r/pulls/5/merge -f sha=$sha" "$r"
+expect_deny "ansi-c quote: echo \$'it\\'s', then push main: denied" "echo \$'it\\'s'; git push origin main" "$r"
+expect_deny "unclosed quote turns off the grep exemption: denied" "echo 'x
+git push origin main" "$r"
+expect_deny "two gh api on one line: denied" "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash -f commit_title='x gh api -X PUT repos/o/r/pulls/13/merge -f sha=$sha'" "$r"
+expect_deny "echo into a script, then run it: denied" "echo 'gh pr merge 5' > m.sh && ./m.sh" "$r"
+expect_deny "echo piped into ssh: denied" "echo 'git push origin main' | ssh localhost" "$r"
+expect_allow "comment: a commented-out merge is not a merge: allowed" "git status # then gh pr merge 5" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_deny "two sha fields on a gh api merge: denied" "gh api -X PUT repos/o/r/pulls/13/merge -f sha=1111111111111111111111111111111111111111 -f sha=$sha" "$r"
+expect_deny "GH_HOST before a gh api merge: denied" "GH_HOST=x.example gh api -X PUT repos/o/r/pulls/13/merge -f sha=$sha" "$r"
+expect_allow "comment line before a lone merge: allowed" "# let's merge
+gh pr merge 13 --match-head-commit $sha" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 
 # マージする MCP ツール
 mcp_input() { jq -n --arg t "$1" --argjson i "$2" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i, cwd: "/"}'; }

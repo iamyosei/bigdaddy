@@ -27,7 +27,7 @@ A `gh pr merge` whose base is anything else (a topic branch) passes only when al
 - The call pins that SHA with `--match-head-commit`.
 - The call is not chained with any command other than cd.
 
-Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f sha=<SHA>` passes under the same conditions, with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or printf are not checked, unless the command runs text as a command (sh, eval, xargs, command substitution).
+Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f sha=<SHA>` passes under the same conditions, with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or a similar reader are not checked, unless the command could run that text (a shell, eval, xargs, ssh, an interpreter, command substitution, a redirect to a file, or a quote left open across lines).
 
 Other handling.
 

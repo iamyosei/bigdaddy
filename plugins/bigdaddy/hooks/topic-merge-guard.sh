@@ -64,22 +64,30 @@ case "$cmd" in *merge*|*Merge*|*push*|*api*) ;; *) exit 0 ;; esac
 # Why: 引用符の中の区切り（| ; & 改行）は空白にしてから行に分ける。grep "a\|gh pr merge" のように、
 #      引用符の中の文字列が別のコマンドに見えて止める誤検知を減らす。bash -c '...' の中身は 1 行にまとまり、
 #      gh より前に bash -c が残るので止まる。引用符が閉じていなければ、残りを全部中身とみなす。
-neutral=$(printf '%s\n' "$cmd" | sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' | awk -v sq="'" '
-{ all = (NR > 1 ? all "\n" : "") $0 }
-END {
-  q = ""; out = ""; n = length(all)
+#      語の頭の # から行末はコメントとして消す（コメントの中の ' で引用符が開いたことにしない）。$'...' の中の \' は引用符を閉じない。
+joined=$(printf '%s\n' "$cmd" | sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}')
+neutral=$(printf '%s\n' "$joined" | awk -v sq="'" '
+BEGIN { q = "" }
+{
+  n = length($0); prev = " "
   for (i = 1; i <= n; i++) {
-    c = substr(all, i, 1)
+    c = substr($0, i, 1)
     if (q == "") {
-      if (c == "\\") { out = out c substr(all, i + 1, 1); i++; continue }
-      if (c == sq || c == "\"") q = c
-    } else if (q == "\"" && c == "\\") { out = out c substr(all, i + 1, 1); i++; continue }
-    else if (c == q) q = ""
-    else if (c == "|" || c == ";" || c == "&" || c == "\n") c = " "
-    out = out c
+      if (c == "\\") { printf "%s%s", c, substr($0, i + 1, 1); i++; prev = "x"; continue }
+      if (c == "#" && prev ~ /[ \t;&|(]/) break
+      if (c == sq) q = (prev == "$" ? "ansi" : sq)
+      else if (c == "\"") q = c
+    } else if ((q == "\"" || q == "ansi") && c == "\\") { printf "%s%s", c, substr($0, i + 1, 1); i++; continue }
+    else if (c == q || (q == "ansi" && c == sq)) q = ""
+    else if (c == "|" || c == ";" || c == "&") c = " "
+    printf "%s", c
+    prev = c
   }
-  printf "%s\n", out
+  # 引用符の中の改行は空白にして、次の行とつなぐ
+  printf "%s", (q == "" ? "\n" : " ")
 }')
+# 引用符が行をまたいだ（閉じていない引用符を含む）ときは、grep・echo の行を見ない扱いをやめる
+[ "$(printf '%s\n' "$neutral" | wc -l)" -lt "$(printf '%s\n' "$joined" | wc -l)" ] && multiline_quote=1 || multiline_quote=""
 # shellcheck disable=SC2016
 text=$(printf '%s\n' "$neutral" | tr -d "\"'" | tr '$()`\\{}' '       ' | sed -E 's/[0-9]*>&[0-9]*//g' | sed -E 's/(&&|\|\||;|\||&)/\
 /g')
@@ -136,18 +144,20 @@ non_assign_before() {
 # Why: grep や echo の引数に gh pr merge・git push の文字列があるだけの行は、実行しないので見ない。
 #      コマンド置換・プロセス置換があるときと、どれかの行が文字列をコマンドとして実行しうるもの（sh・eval・xargs など）で
 #      始まるときは、grep や echo の出力が実行されうるので見る。rg --pre は外部コマンドを動かすので見る。
+#      出力をファイルに書く行（> や tee）も、そのファイルを同じコマンドで実行しうるので見る。
 readers_ok=1
+[ -n "$multiline_quote" ] && readers_ok=""
 case "$cmd" in *'$('*|*'`'*|*'<('*|*'>('*) readers_ok="" ;; esac
 while IFS= read -r l; do
   case "$(first_word "$l")" in
-    sh|bash|zsh|dash|ksh|eval|source|.|xargs|parallel|exec|env|command|sudo|nohup|time|timeout|nice|watch) readers_ok="" ;;
+    sh|bash|zsh|dash|ksh|fish|eval|source|.|xargs|parallel|exec|env|command|sudo|su|doas|ssh|nohup|time|timeout|nice|watch|tee|python*|perl|ruby|node|osascript) readers_ok="" ;;
   esac
 done <<EOF
 $text
 EOF
 is_reader_line() {
   [ -n "$readers_ok" ] || return 1
-  case " $1 " in *" --pre "*|*" --pre="*) return 1 ;; esac
+  case " $1 " in *" --pre "*|*" --pre="*|*\>*) return 1 ;; esac
   case "$(first_word "$1")" in grep|egrep|fgrep|rg|ag|ack|echo|printf) return 0 ;; esac
   return 1
 }
@@ -156,6 +166,8 @@ is_reader_line() {
 #      GraphQL で読めないときは REST で読む。owner/repo は -R・URL・GH_REPO か、origin の URL の最後の 2 つから求める。
 origin_repo() {
   ou=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
+  # gh api は github.com に問い合わせるので、ほかのホスト（GitHub Enterprise など）の origin からは求めない
+  case "$ou" in *github.com[:/]*|/*|file://*) ;; *) return 1 ;; esac
   orr=$(printf '%s\n' "$ou" | sed -E -e 's#/+$##' -e 's#\.git$##' -e 's#^.*[:/]([^/:]+)/([^/]+)$#\1/\2#')
   printf '%s\n' "$orr" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || return 1
   printf '%s' "$orr"
@@ -242,7 +254,13 @@ check_api_merge() {
   aline=$1 adir=$2
   arest=$(printf '%s\n' "$aline" | sed -E "s#^.*${gh_api}##")
   abefore=$(printf '%s\n' "$aline" | sed -E "s#${gh_api}.*\$##")
+  if [ "$(printf '%s\n' "$aline" | grep -Eo "(^|[[:space:]])([^[:space:]]*/)?gh[[:space:]]+api" | wc -l)" -gt 1 ]; then
+    add "1 つのコマンドの中に gh api が 2 つ以上あり、どれがマージするか決められない。$api_merge_form を単独のコマンドで実行する。"
+    return 0
+  fi
   aw=$(non_assign_before "$abefore")
+  # GH_HOST で別のホストを指すと、確かめた PR とマージする PR が別のホストのものになりうる
+  case " $abefore" in *[[:space:]]GH_HOST=*|*[[:space:]]GH_ENTERPRISE_TOKEN=*) aw=GH_HOST ;; esac
   if [ -n "$aw" ]; then
     add "gh api の merge を「$aw」の中から呼ぶ形は使わない。$api_merge_form を単独のコマンドで実行する。"
     return 0
@@ -273,7 +291,7 @@ check_api_merge() {
       esac
     fi
     case "$fv" in
-      sha=*) asha=${fv#sha=} ;;
+      sha=*) [ -z "$asha" ] || bad="$bad sha（2 つ目）"; asha=${fv#sha=} ;;
       merge_method=merge|merge_method=squash|merge_method=rebase) ;;
       *) bad="$bad ${fv%%=*}" ;;
     esac
@@ -408,7 +426,8 @@ check_push_inner() {
   set +f
 
   default=$(git -C "$pdir" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-  [ -n "$default" ] || default=$(cd "$pdir" 2>/dev/null && GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p' | head -n1)
+  # timeout が無い環境（macOS など）では、ネットワークで止まりうる ls-remote を飛ばして gh に進む
+  [ -n "$default" ] || ! command -v timeout >/dev/null 2>&1 || default=$(cd "$pdir" 2>/dev/null && GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p' | head -n1)
   [ -n "$default" ] || default=$(default_of "" "$pdir") || default=""
   if [ -z "$default" ]; then
     add "git push の先が default branch かどうか決められない（origin/HEAD も git ls-remote も gh repo view も gh api も読めない）。default branch を読めるときだけ通す。"
