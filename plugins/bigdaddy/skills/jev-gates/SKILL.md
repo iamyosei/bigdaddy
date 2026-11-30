@@ -23,7 +23,7 @@ Jev は既定で無効。`BIGDADDY_JEV=1` を環境変数に置いたときだ�
 ## 呼び方
 
 `scripts/jev.sh` を使う。MCP ツール（`jev_verify` など）はこの環境に無い。
-Cursor ではエージェントのシェルに `CLAUDE_PLUGIN_ROOT` が入らない。`~/.claude/plugins/installed_plugins.json` の `bigdaddy@bigdaddy` の `installPath` を使う。cursor-jev の MCP（`jev_ask` など）を入れていれば、Cursor ではそれを呼んでもよい。
+シェルで `CLAUDE_PLUGIN_ROOT` が空なら（Cursor、claude.ai から同期した環境）、SessionStart の文脈にある「bigdaddy の場所」に置き換える。cursor-jev の MCP（`jev_ask` など）を入れていれば、Cursor ではそれを呼んでもよい。
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/skills/jev-gates/scripts/jev.sh" request.json

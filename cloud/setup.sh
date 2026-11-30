@@ -125,7 +125,7 @@ plugin（bigdaddy・pstack・yomiyasu。`BIGDADDY_JEV=1` のときは typesafe �
 ## 作業の流儀は bigdaddy に従う
 
 - 作業の依頼は `bigdaddy:briefing` で受ける。依頼を指示書に仕立て、実装は pstack の `poteto-mode` で進める。
-- 「## 指示書（briefing から）」で始まるセッションは実装役。指示書どおり pstack の `poteto-mode` の SKILL.md と指示書の「使う原則」の SKILL.md を Read ツールで読んでから進める（pstack の skill は Skill ツールで起動できない。SKILL.md は `~/.claude/plugins/installed_plugins.json` の `pstack@bigdaddy` の `installPath` の下の `skills/<名前>/SKILL.md`）。
+- 「## 指示書（briefing から）」で始まるセッションは実装役。指示書どおり pstack の `poteto-mode` の SKILL.md と指示書の「使う原則」の SKILL.md を Read ツールで読んでから進める（pstack の skill は Skill ツールで起動できない。SKILL.md は SessionStart の文脈にある「pstack の場所」の下の `skills/<名前>/SKILL.md`）。
 - クラウドセッションには `spawn_task` が無い。指示書は本文に出し、ユーザーが同じセッションでの実装を認めたら pstack の `poteto-mode` と指示書の「使う原則」の SKILL.md を Read ツールで読んで切り替える。認めなければ、ユーザーが新しいセッションに貼れる形で渡して止まる。
 - PR レビュー指摘（Devin・人間・bot・GitHub の review event）への対応は、修正前に必ず `bigdaddy:review-triage-loop` を呼ぶ。
 - 必要な skill が見当たらない場合は黙って進めず、ユーザーに報告する。

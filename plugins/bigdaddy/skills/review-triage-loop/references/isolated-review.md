@@ -29,7 +29,7 @@ repo のレビュー手順（`adversarial-review` などの skill、CLAUDE.md）
 
 - 不変条件は、利用者に見える値（画面の金額・文言・通知・課金額・遷移先）から逆にたどって確かめる。仕様の列挙は確かめる範囲の下限であって、上限ではない。
 - 不変条件と、その下の列挙が食い違っていたら、そのこと自体を finding にする。
-- 1 回目は、pstack の `blast-radius` の SKILL.md を Read ツールで読み（Skill ツールでは起動できない。場所は `~/.claude/plugins/installed_plugins.json` の `pstack@bigdaddy` の `installPath` の下の `skills/blast-radius/SKILL.md`）、差分の外に壊れうる所を挙げ、安全の根拠になる事実を実コードを動かして確かめる。そこから blocking に上げるのは、実行で再現したものか、根拠の事実を確かめられなかったもの。2 回目以降は使わない（範囲は「回ごとの範囲」のまま）。
+- 1 回目は、pstack の `blast-radius` の SKILL.md を Read ツールで読み（Skill ツールでは起動できない。場所は `<pstack の場所>/skills/blast-radius/SKILL.md`。subagent には SessionStart の文脈が届かないので、親が渡す前に、自分の文脈にある「pstack の場所」の絶対パスに置き換える）、差分の外に壊れうる所を挙げ、安全の根拠になる事実を実コードを動かして確かめる。そこから blocking に上げるのは、実行で再現したものか、根拠の事実を確かめられなかったもの。2 回目以降は使わない（範囲は「回ごとの範囲」のまま）。
 - 指示書に状態設計があるときは、1 回目に、実装役が照合に使ったコードのモデルの各条件が、実コードの file:line と合うかを確かめ、渡された照合のコマンドを自分で実行し直す。合わない条件と、再実行で結果が変わったものは blocking にする。
 
 ## blocking に上げる finding
@@ -54,7 +54,7 @@ repo のレビュー手順（`adversarial-review` などの skill、CLAUDE.md）
 ## blocking 0 件の後の変更
 
 - blocking が 0 件になったら、`"${CLAUDE_PLUGIN_ROOT}/skills/review-triage-loop/scripts/review-stamp.sh"` を実行して、レビューした head を記録する。
-  Cursor ではエージェントのシェルに `CLAUDE_PLUGIN_ROOT` が入らない。`~/.claude/plugins/installed_plugins.json` の `bigdaddy@bigdaddy` の `installPath` を使う。
+  シェルで `CLAUDE_PLUGIN_ROOT` が空なら（Cursor、claude.ai から同期した環境）、SessionStart の文脈にある「bigdaddy の場所」に置き換える。
 - blocking の数から除くもの。2 回目以降の blocking のうち、親が「直さない」「別 PR」と返し、親が「判断の記録」に書いたものは、0 件の数に入れない。除いたものが残ったままでも、ほかの blocking が 0 件なら記録してよい。
 - 記録の後に振る舞いを変えるコミットを足したら、push の前に、記録した head からの差分を fresh なレビュアーで再レビューする。この再レビューは 2 回目以降に当たるので、上の「回ごとの範囲」のとおり直した差分だけを見る。blocking が 0 件になったら記録し直す。UI の変更なら、スクリーンショットも撮り直す。「軽い変更」は省く理由にならない。
 - 記録し直す head は、いまの head。topic へのマージは、2 回目以降の再レビューを経た後も、記録した head と一致するものだけに限る。

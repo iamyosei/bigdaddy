@@ -11,20 +11,20 @@ if [ "${1:-}" = "--since" ]; then since="$2"; shift 2; fi
 for f in "$@"; do
   case "$f" in */subagents/*) who=sub ;; *) who=main ;; esac
   jq -r --arg since "$since" --arg who "$who" '
-    # plugin cache の下は使用でしか読まれない（作成作業はリポジトリで行う）ので、Bash で読んだものも数える。
-    # コマンドが /plugins/cache/ を含むときだけ、読み取りコマンド（cat・sed・head・tail・less・bat・awk）で始まる区切りから名前を取り出す。
+    # plugin の置き場所（cache と、claude.ai から同期した synced）の下は使用でしか読まれない（作成作業はリポジトリで行う）ので、Bash で読んだものも数える。
+    # コマンドが /plugins/cache/ か /plugins/synced/ を含むときだけ、読み取りコマンド（cat・sed・head・tail・less・bat・awk）で始まる区切りから名前を取り出す。
     # リポジトリなどの cache 外の絶対パスを指す語は外し、名前は重複なしで 1 件ずつ数える。
     def bash_reads($tid):
-      select(test("/plugins/cache/"))
+      select(test("/plugins/(cache|synced)/"))
       | [split("[;&|\n(`]+"; null)[] | sub("^\\s*((do|then)\\s+)?"; "")] as $segs
       | ($segs | map(select(test("^(cat|sed|head|tail|less|bat|awk)(\\s|$)")))) as $reads
       | select($reads | length > 0)
-      | ($reads | map(split("\\s+"; null)[] | select(startswith("/") and (contains("/plugins/cache/") | not) | not)) | join(" ")) as $words
+      | ($reads | map(split("\\s+"; null)[] | select(startswith("/") and (test("/plugins/(cache|synced)/") | not) | not)) | join(" ")) as $words
       | (
           ([$words | scan("playbooks/([a-z][a-z0-9-]*)\\.md") | .[0]] | unique | map([$tid + ":playbook:" + ., "playbook-bash", .])),
           (select($words | test("SKILL\\.md"))
-           | ([$words | scan("/plugins/cache/[^ ]*/skills/([a-z][a-z0-9-]*)/SKILL\\.md") | .[0]]
-              + [scan("cd [^ ]*/plugins/cache/[^ ]*/skills/([a-z][a-z0-9-]*)(\\s|/|;|&|$)") | .[0]]
+           | ([$words | scan("/plugins/(?:cache|synced)/[^ ]*/skills/([a-z][a-z0-9-]*)/SKILL\\.md") | .[0]]
+              + [scan("cd [^ ]*/plugins/(?:cache|synced)/[^ ]*/skills/([a-z][a-z0-9-]*)(\\s|/|;|&|$)") | .[0]]
               + [scan("for ([A-Za-z_]+) in ([^;]+);") as [$v, $list]
                  | select($words | test("\\$\\{?" + $v + "[^A-Za-z0-9_]"))
                  | $list | split(" ")[] | select(test("^[a-z][a-z0-9-]*$"))]

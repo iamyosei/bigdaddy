@@ -42,7 +42,7 @@ The agent and the user act with the same GitHub authentication. GitHub-side prot
 
 ## PreToolUse (Bash), skill-read-guard
 
-The hook blocks reading `SKILL.md` and playbooks under the plugin cache with cat, sed, head, tail, less, bat or awk. For the pstack `SKILL.md` (including the principles) and playbooks, the hook tells the agent to read the absolute path with the Read tool. For the `SKILL.md` of bigdaddy and yomiyasu, it tells the agent to start `<plugin>:<skill>` with the Skill tool. It also blocks reads through variables and for loops, to stay on the blocking side. It does not block files outside the cache, or ls, rg, grep, find and running scripts. It does not block when jq is absent.
+The hook blocks reading `SKILL.md` and playbooks under the plugin cache, or under `plugins/synced/` where claude.ai syncs plugins, with cat, sed, head, tail, less, bat or awk. For the pstack `SKILL.md` (including the principles) and playbooks, the hook tells the agent to read the absolute path with the Read tool. For the `SKILL.md` of bigdaddy and yomiyasu, it tells the agent to start `<plugin>:<skill>` with the Skill tool. It also blocks reads through variables and for loops, to stay on the blocking side. It does not block files outside those folders, or ls, rg, grep, find and running scripts. It does not block when jq is absent.
 
 ## PostToolUse (Bash)
 

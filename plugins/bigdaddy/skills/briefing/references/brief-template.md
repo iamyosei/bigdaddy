@@ -44,7 +44,7 @@ pstack の `poteto-mode` の SKILL.md と、「使う原則」の原則の SKILL
 除外のとき（`briefing` の「状態設計」節の基準）: n/a: <理由>>
 
 ### 使う原則
-着手時に SKILL.md を Read ツールで読む。pstack の skill は（`setup-pstack` 以外）`disable-model-invocation` で Skill ツールから起動できない。途中で一覧に無い原則を使うときも Read ツールで読み、Bash では読まない。SKILL.md は `~/.claude/plugins/installed_plugins.json` の `pstack@bigdaddy` の `installPath` の下の `skills/<名前>/SKILL.md`（原則は `skills/principle-<name>/SKILL.md`）。bigdaddy の skill と yomiyasu は Skill ツールで起動する。
+着手時に SKILL.md を Read ツールで読む。pstack の skill は（`setup-pstack` 以外）`disable-model-invocation` で Skill ツールから起動できない。途中で一覧に無い原則を使うときも Read ツールで読み、Bash では読まない。SKILL.md は SessionStart の文脈にある「pstack の場所」の下の `skills/<名前>/SKILL.md`（原則は `skills/principle-<name>/SKILL.md`）。bigdaddy の skill と yomiyasu は Skill ツールで起動する。
 - `principle-<name>`: <この作業でどう効くか>
 <2〜4 行>
 

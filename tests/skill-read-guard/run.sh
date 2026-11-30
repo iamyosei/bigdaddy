@@ -128,4 +128,14 @@ expect_deny "cd into playbooks then cat" "cd $c/pstack/0.15.32/skills/poteto-mod
 expect_deny "pushd into skills then head" "pushd $c/pstack/0.15.32/skills/poteto-mode; head -20 SKILL.md" Skill Read
 expect_allow "cd into cache scripts then run" "cd $c/bigdaddy/0.9.0/scripts && sh run.sh"
 
+y=/home/u/.claude/plugins/synced/org1
+expect_deny "synced: pstack SKILL.md goes to Read" "cat $y/pstack/skills/poteto-mode/SKILL.md" Read pstack:poteto-mode
+expect_deny "synced: playbook goes to Read" "sed -n 1,40p $y/pstack/skills/poteto-mode/playbooks/feature.md" Read "$y/pstack/skills/poteto-mode/playbooks/feature.md"
+expect_deny "synced: bigdaddy SKILL.md goes to the Skill tool" "head $y/bigdaddy/skills/briefing/SKILL.md" "Skill ツールで bigdaddy:briefing を起動"
+expect_deny "synced: root SKILL.md goes to the Skill tool" "cat $y/yomiyasu/SKILL.md" "Skill ツールで yomiyasu:yomiyasu を起動"
+expect_deny "synced: cd then relative read" "cd $y/pstack && cat skills/poteto-mode/SKILL.md" Skill
+expect_allow "synced: ls the skills directory" "ls $y/pstack/skills"
+expect_allow "synced: an unrelated synced/ folder with a \$VAR read" "ls build/synced/ && tail -n 20 \$LOG"
+expect_allow "synced: run a script" "sh $y/bigdaddy/skills/jev-gates/scripts/route-playbook.sh"
+
 exit "$failed"

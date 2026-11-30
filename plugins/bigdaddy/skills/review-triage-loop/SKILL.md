@@ -145,7 +145,7 @@ LLM 特有の「指摘されたから直さねばならない」という迎合�
 ### Phase 5: Agentic Loop re-entry & 1 push & 全指摘返信
 1. **検証と隔離レビュー**: `bun run lint` / `bun run typecheck` / テストをパスし、fresh 隔離 subagent レビューを通す。repo のレビュー手順に `references/isolated-review.md` の基準を上乗せする。
 2. **スタンプ**: blocking が 0 件になったら（親が「直さない」「別 PR」と返して「判断の記録」に書いたものは数に入れない） `"${CLAUDE_PLUGIN_ROOT}/skills/review-triage-loop/scripts/review-stamp.sh"` で、レビューした head を記録する。この後に振る舞いを変えるコミットを足すと、push 前の hook が止める。そのときは記録した head からの差分を再レビューし（範囲は `references/isolated-review.md` の「回ごとの範囲」のとおり）、0 件で記録し直す。UI の変更ならスクリーンショットも撮り直す。
-   Cursor ではエージェントのシェルに `CLAUDE_PLUGIN_ROOT` が入らない。`~/.claude/plugins/installed_plugins.json` の `bigdaddy@bigdaddy` の `installPath` を使う。
+   シェルで `CLAUDE_PLUGIN_ROOT` が空なら（Cursor、claude.ai から同期した環境）、SessionStart の文脈にある「bigdaddy の場所」に置き換える。
 3. **まとめて 1 push**: 全指摘への対応・設計改善を 1 コミット / 1 プッシュに集約する。
 4. **Devin への客観返信例**:
    - **偽陽性**: `Guaranteed unreachable by type/DB constraint (see packages/.../schema.ts:42). No changes needed.`

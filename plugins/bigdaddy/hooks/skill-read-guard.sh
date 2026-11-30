@@ -1,5 +1,5 @@
 #!/bin/sh
-# PreToolUse hook（Bash）。plugin cache の下の SKILL.md とプレイブックを、cat・sed・head・tail・less・bat・awk で読むのを止め、Read ツールか Skill ツールへ誘導する。pstack の skill は disable-model-invocation で Skill ツールから起動できないので Read ツール、それ以外（bigdaddy・yomiyasu など）は Skill ツール。
+# PreToolUse hook（Bash）。plugin の置き場所（cache と、claude.ai から同期した synced）の下の SKILL.md とプレイブックを、cat・sed・head・tail・less・bat・awk で読むのを止め、Read ツールか Skill ツールへ誘導する。pstack の skill は disable-model-invocation で Skill ツールから起動できないので Read ツール、それ以外（bigdaddy・yomiyasu など）は Skill ツール。
 # Why: cache の版番号つきパスを Bash で読むと、起動した skill とは別の版を読んだり、skill の読み込み記録に残らなかったりする。同じ訂正を文章で重ねず、hook で止める。
 # Why: シェルの文法を正確には読まない。引用符・括弧・バックスラッシュを外して区切りで割り、読み取りコマンドの名前が出るセグメントだけを点検する。
 #      変数経由（P=<cache>/...; cat $P/playbooks/x.md）や cd してからの相対読みも拾う。素通りより止めすぎを選ぶ。
@@ -10,7 +10,8 @@ command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat) || exit 0
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
 
-case "$cmd" in *cache/*) ;; *) exit 0 ;; esac
+# synced は cache より一般的な名前なので、plugins/synced/ のときだけ見る。
+case "$cmd" in *cache/*|*plugins/synced/*) ;; *) exit 0 ;; esac
 
 set -f
 
@@ -44,10 +45,10 @@ while IFS= read -r seg; do
 
   if [ -n "$reads" ]; then
     case "$seg" in
-      *plugins/cache/*) has_target "$seg" && violation=1 ;;
+      *plugins/cache/*|*plugins/synced/*) has_target "$seg" && violation=1 ;;
     esac
     case "$seg" in
-      *plugins/cache/*) ;;
+      *plugins/cache/*|*plugins/synced/*) ;;
       *cache/*) has_target "$seg" && violation=1 ;;
     esac
     printf '%s' "$seg" | grep -Eq '\$[{(]?[A-Za-z_]' && violation=1
@@ -60,7 +61,7 @@ while IFS= read -r seg; do
     case "$prev" in
       cd|pushd)
         case "$seg" in
-          *plugins/cache/*) after_cd=1 ;;
+          *plugins/cache/*|*plugins/synced/*) after_cd=1 ;;
           *) case "$w" in /*|~*|'$'*) after_cd="" ;; esac ;;
         esac ;;
     esac
@@ -77,10 +78,11 @@ steps=""
 unresolved=""
 
 # Why: plugin のルートに SKILL.md を置く plugin（yomiyasu）は <marketplace>/<plugin>/<版>/SKILL.md に入り、<plugin>:<plugin> で登録される。
-skill_paths=$(printf '%s\n' "$norm" | grep -oE "${cls}*plugins/cache/${cls}*/skills/[^/[:space:]]+/SKILL\.md|${cls}*plugins/cache/[^/[:space:]]+/[^/[:space:]]+/[^/[:space:]]+/SKILL\.md" | sort -u)
+# Why: synced には版のディレクトリが無く、<組織>/<plugin>/skills/<skill>/SKILL.md と <組織>/<plugin>/SKILL.md になる。
+skill_paths=$(printf '%s\n' "$norm" | grep -oE "${cls}*plugins/cache/${cls}*/skills/[^/[:space:]]+/SKILL\.md|${cls}*plugins/cache/[^/[:space:]]+/[^/[:space:]]+/[^/[:space:]]+/SKILL\.md|${cls}*plugins/synced/[^/[:space:]]+/[^/[:space:]]+/(skills/[^/[:space:]]+/)?SKILL\.md" | sort -u)
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  name=$(printf '%s\n' "$p" | sed -E -e 's|^.*plugins/cache/[^/]+/([^/]+)/[^/]+/skills/([^/]+)/SKILL\.md$|\1:\2|' -e 's|^.*plugins/cache/[^/]+/([^/]+)/[^/]+/SKILL\.md$|\1:\1|')
+  name=$(printf '%s\n' "$p" | sed -E -e 's|^.*plugins/cache/[^/]+/([^/]+)/[^/]+/skills/([^/]+)/SKILL\.md$|\1:\2|' -e 's|^.*plugins/cache/[^/]+/([^/]+)/[^/]+/SKILL\.md$|\1:\1|' -e 's|^.*plugins/synced/[^/]+/([^/]+)/skills/([^/]+)/SKILL\.md$|\1:\2|' -e 's|^.*plugins/synced/[^/]+/([^/]+)/SKILL\.md$|\1:\1|')
   case "$name" in
     ''|*[!A-Za-z0-9._:-]*) unresolved=1 ;;
     pstack:*)
@@ -95,7 +97,7 @@ done <<EOF
 $skill_paths
 EOF
 
-playbook_paths=$(printf '%s\n' "$norm" | grep -oE "${cls}*plugins/cache/${cls}*/playbooks/${cls}+\.md" | sort -u)
+playbook_paths=$(printf '%s\n' "$norm" | grep -oE "${cls}*plugins/(cache|synced)/${cls}*/playbooks/${cls}+\.md" | sort -u)
 while IFS= read -r p; do
   [ -n "$p" ] || continue
   # shellcheck disable=SC2088
@@ -113,8 +115,8 @@ if [ -z "$steps" ] || [ -n "$unresolved" ]; then
 "
 fi
 
-reason="bigdaddy skill-read-guard: plugin cache の SKILL.md かプレイブックを Bash の読み取りコマンド（cat sed head tail less bat awk）で読もうとしたので止めた。
-${steps}cache の外のファイルや、ls・rg・grep・find・スクリプトの実行は止めない。"
+reason="bigdaddy skill-read-guard: plugin の置き場所（cache・synced）の SKILL.md かプレイブックを Bash の読み取りコマンド（cat sed head tail less bat awk）で読もうとしたので止めた。
+${steps}その外のファイルや、ls・rg・grep・find・スクリプトの実行は止めない。"
 
 jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 exit 0
