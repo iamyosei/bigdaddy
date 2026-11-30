@@ -16,10 +16,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 skill="${PSTACK_POTETO_SKILL:-}"
 if [ -z "$skill" ]; then
-  # 実装役が SKILL.md を読む場所（installed_plugins.json の installPath）と同じ版を使う。無ければ cache の最新版。
-  install=$(jq -r '.plugins["pstack@bigdaddy"][0].installPath // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" 2>/dev/null || true)
+  # 実装役が SKILL.md を読む場所（SessionStart の文脈に出す「pstack の場所」）と同じ版を使う。
+  install=$(sh "$here/../../../scripts/plugin-root.sh" pstack 2>/dev/null || true)
   skill="$install/skills/poteto-mode/SKILL.md"
-  [ -f "$skill" ] || skill=$(ls -d "$HOME"/.claude/plugins/cache/*/pstack/*/skills/poteto-mode/SKILL.md 2>/dev/null | sort -V | tail -n1)
 fi
 if [ ! -f "$skill" ]; then
   echo "route-playbook.sh: poteto-mode の SKILL.md が見つからない（PSTACK_POTETO_SKILL で指定できる）" >&2

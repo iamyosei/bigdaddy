@@ -14,7 +14,7 @@ description: >-
 "${CLAUDE_PLUGIN_ROOT}/skills/usage-report/scripts/usage-report.sh" --since 2026-10-01 --project myapp
 ```
 
-Cursor ではエージェントのシェルに `CLAUDE_PLUGIN_ROOT` が入らない。`~/.claude/plugins/installed_plugins.json` の `bigdaddy@bigdaddy` の `installPath` を使う。
+シェルで `CLAUDE_PLUGIN_ROOT` が空なら（Cursor、claude.ai から同期した環境）、SessionStart の文脈にある「bigdaddy の場所」に置き換える。
 
 - `--since`: この日以降の記録だけ数える。
 - `--until`: この日までの記録だけ数える。この日を含む。
@@ -27,9 +27,9 @@ Cursor ではエージェントのシェルに `CLAUDE_PLUGIN_ROOT` が入らな
 |---|---|
 | skills | Skill ツールでの起動と、ユーザーのスラッシュコマンドでの起動。pstack の skill は `disable-model-invocation` でモデルが Skill ツールで起動できないので、ここに出るのはユーザーが打ったものだけ |
 | skills_by_user | そのうちユーザーが起動したもの |
-| playbooks | poteto-mode のプレイブックのファイルを読んだ回数。Read ツールと、plugin cache の下を Bash で読んだもの（`Read` / `Bash` に分けて表示） |
+| playbooks | poteto-mode のプレイブックのファイルを読んだ回数。Read ツールと、plugin の置き場所（cache・synced）の下を Bash で読んだもの（`Read` / `Bash` に分けて表示） |
 | principles | pstack の原則 skill の起動（`Skill`）と読み込み（`Read` / `Bash`）。モデルが原則を使うと `Read` に出る |
-| skill_files_read | Skill ツールを通さず SKILL.md を読んだ回数。Read ツールと、plugin cache の下を Bash で読んだもの。pstack の skill（`poteto-mode`、`how` など）のモデルによる起動はここに出る。原則は principles に分ける |
+| skill_files_read | Skill ツールを通さず SKILL.md を読んだ回数。Read ツールと、plugin の置き場所の下を Bash で読んだもの。pstack の skill（`poteto-mode`、`how` など）のモデルによる起動はここに出る。原則は principles に分ける |
 | jev_scripts | `jev.sh`・`route-playbook.sh`・`route-model.sh`・`check-naze.sh`・`audit-decision.sh` の実行回数 |
 | subagents | subagent の種類ごとの起動回数 |
 | models | モデル・本体か subagent か（`who`）・agent の種類（`agent_type`）の組ごとのターン数とトークン数 |
@@ -52,7 +52,7 @@ playbooks・principles・skill_files_read は、行の末尾に読み方の内�
 ## 読み方の注意
 
 - pstack の skill は SKILL.md を Read ツールで読んで起動するので、Read の SKILL.md は起動と同じ扱いで数える。パスで pstack に絞ってはいない。リポジトリ内の SKILL.md を Read した分も同じ区分に入る。
-- Bash で読んだ記録は、コマンドに `/plugins/cache/` を含み、`cat`・`sed`・`head`・`tail`・`less`・`bat`・`awk` のどれかをコマンドの位置で使っているときだけ数える。作成作業で触るのはリポジトリで、plugin cache の下を読むのは使用だけとみなせるため。リポジトリ内のパスで読んだものや、`ls`・`rg` などの読み取りでないコマンドは数えない。
-- Bash 経由は 1 つのコマンドに出てくる名前ごとに 1 件で数える（`for` ループで原則を 3 つ読めば 3 件）。コマンド全体で cache と読み取りコマンドを見るので、1 つのコマンドにリポジトリ内のパスと cache の両方があると、リポジトリ側の名前も数える。
+- Bash で読んだ記録は、コマンドに `/plugins/cache/` か `/plugins/synced/` を含み、`cat`・`sed`・`head`・`tail`・`less`・`bat`・`awk` のどれかをコマンドの位置で使っているときだけ数える。作成作業で触るのはリポジトリで、plugin の置き場所の下を読むのは使用だけとみなせるため。リポジトリ内のパスで読んだものや、`ls`・`rg` などの読み取りでないコマンドは数えない。
+- Bash 経由は 1 つのコマンドに出てくる名前ごとに 1 件で数える（`for` ループで原則を 3 つ読めば 3 件）。コマンド全体で置き場所と読み取りコマンドを見るので、1 つのコマンドにリポジトリ内のパスと置き場所の両方があると、リポジトリ側の名前も数える。
 - 数は「呼ばれた回数」で、「役に立った回数」ではない。改善点を探すときは、回数に加えて、呼ばれるべき場面で呼ばれていないものを見る（例: レビュー指摘があったセッションで `review-triage-loop` が 0 回）。
 - クラウドセッションのログはクラウドのコンテナに残り、手元には来ない。

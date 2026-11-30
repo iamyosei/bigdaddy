@@ -5,7 +5,7 @@ set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 script="$root/plugins/bigdaddy/skills/jev-gates/scripts/route-playbook.sh"
-skill=${1:-$(jq -r '.plugins["pstack@bigdaddy"][0].installPath // empty' "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null)/skills/poteto-mode/SKILL.md}
+skill=${1:-$(sh "$root/plugins/bigdaddy/scripts/plugin-root.sh" pstack 2>/dev/null)/skills/poteto-mode/SKILL.md}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failed=0
