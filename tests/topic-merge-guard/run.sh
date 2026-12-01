@@ -20,14 +20,27 @@ cat > "$fakebin/gh" <<'EOF'
 # 偽の gh。FAKE_GH_BASE_13 は PR 13 だけ base を変える。FAKE_GH_BASE・FAKE_GH_HEAD_REF・FAKE_GH_HEAD_SHA・FAKE_GH_DEFAULT で返す値を決め、FAKE_GH_FAIL=1 で全部失敗させる。
 [ "${FAKE_GH_FAIL:-}" = 1 ] && exit 1
 echo "gh $*" >> "${FAKE_GH_LOG:-/dev/null}"
+# FAKE_GH_GRAPHQL_FAIL=1 は、クラウドの環境のように GraphQL を使う pr view・repo view だけを失敗させる（REST の api は答える）。
 case "$1 $2" in
   "pr view")
+    [ "${FAKE_GH_GRAPHQL_FAIL:-}" = 1 ] && exit 1
     base=$FAKE_GH_BASE
     [ "$3" = 13 ] && base=${FAKE_GH_BASE_13:-$base}
     printf '{"baseRefName":"%s","headRefName":"%s","headRefOid":"%s"}\n' "$base" "$FAKE_GH_HEAD_REF" "$FAKE_GH_HEAD_SHA" ;;
   "repo view")
+    [ "${FAKE_GH_GRAPHQL_FAIL:-}" = 1 ] && exit 1
     [ "${FAKE_GH_DEFAULT_FAIL:-}" = 1 ] && exit 1
     printf '{"defaultBranchRef":{"name":"%s"}}\n' "${FAKE_GH_DEFAULT:-main}" ;;
+  api\ repos/*/*/pulls/[0-9]*)
+    base=$FAKE_GH_BASE
+    case "$2" in */pulls/13) base=${FAKE_GH_BASE_13:-$base} ;; esac
+    printf '{"base":{"ref":"%s"},"head":{"ref":"%s","sha":"%s"}}\n' "$base" "$FAKE_GH_HEAD_REF" "$FAKE_GH_HEAD_SHA" ;;
+  api\ repos/*/*/pulls\?*)
+    printf '[{"base":{"ref":"%s"},"head":{"ref":"%s","sha":"%s"}}]\n' "$FAKE_GH_BASE" "$FAKE_GH_HEAD_REF" "$FAKE_GH_HEAD_SHA" ;;
+  api\ repos/*/*)
+    case "$2" in repos/*/*/*) exit 1 ;; esac
+    [ "${FAKE_GH_DEFAULT_FAIL:-}" = 1 ] && exit 1
+    printf '{"default_branch":"%s"}\n' "${FAKE_GH_DEFAULT:-main}" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -135,7 +148,7 @@ FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 expect_deny "--auto: denied" "gh pr merge 12 --auto --squash" "$r"
 expect_deny "two PR arguments: denied" "gh pr merge 7 8" "$r"
 expect_deny "--body value that looks like a PR: denied" "gh pr merge 8 --body 'x 7'" "$r"
-expect_deny "gh api pulls/N/merge: denied" "gh api -X PUT repos/o/r/pulls/12/merge" "$r"
+expect_deny "gh api pulls/N/merge without sha: denied" "gh api -X PUT repos/o/r/pulls/12/merge" "$r"
 expect_deny "gh api graphql mergePullRequest: denied" "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "$r"
 FAKE_GH_BASE_13=main; export FAKE_GH_BASE_13
 expect_deny "chained: first merge is fine, second is main: denied" "gh pr merge 12 && gh pr merge 13 --squash" "$r"
@@ -339,6 +352,82 @@ out=$(mcp_cwd_input mcp__github__create_or_update_file '{"path":"a","branch":"to
 if [ "$code" = 0 ] && [ -z "$out" ]; then pass "mcp: create_or_update_file to a topic branch: allowed"; else fail "mcp: create_or_update_file to a topic branch: allowed (exit $code, got: $out)"; fi
 out=$(mcp_cwd_input mcp__github__merge_pull_request '{"enabled":false}' "$r" | "$hook"); code=$?
 if [ "$code" = 0 ] && denied "$out"; then pass "mcp: enabled=false does not excuse other merge tools: denied"; else fail "mcp: enabled=false does not excuse other merge tools: denied (exit $code, got: $out)"; fi
+
+# クラウドの環境: GraphQL（gh pr view・gh repo view・gh pr merge）が使えず、REST の gh api だけが使える
+r=$(new_repo cloud)
+git -C "$r" remote add origin "$tmp/remotes/o/r.git"
+(cd "$r" && "$stamp" >/dev/null)
+sha=$(head_of "$r")
+FAKE_GH_BASE=topic/foo; FAKE_GH_HEAD_REF=child/x; FAKE_GH_HEAD_SHA=$sha; FAKE_GH_DEFAULT=main
+FAKE_GH_GRAPHQL_FAIL=1
+export FAKE_GH_BASE FAKE_GH_HEAD_REF FAKE_GH_HEAD_SHA FAKE_GH_DEFAULT FAKE_GH_GRAPHQL_FAIL
+expect_allow "cloud: gh api PUT merge with the stamped sha: allowed" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+expect_allow "cloud: --method PUT, -fsha=, merge_method=squash: allowed" "gh api --method PUT /repos/o/r/pulls/12/merge -fsha=$sha -f merge_method=squash" "$r"
+expect_allow "cloud: cd then gh api merge: allowed" "cd $r && gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$tmp"
+expect_deny "cloud: gh api merge without sha: denied" "gh api -X PUT repos/o/r/pulls/12/merge" "$r"
+expect_deny "cloud: gh api merge with a short sha: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$(printf %s "$sha" | cut -c1-10)" "$r"
+expect_deny "cloud: gh api merge with another sha: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=1111111111111111111111111111111111111111" "$r"
+expect_deny "cloud: gh api merge without -X PUT: denied" "gh api repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+expect_deny "cloud: gh api merge with commit_title: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha -f commit_title=x" "$r"
+expect_deny "cloud: gh api merge with --input: denied" "gh api -X PUT repos/o/r/pulls/12/merge --input body.json" "$r"
+expect_deny "cloud: gh api merge with {owner} placeholders: denied" "gh api -X PUT repos/{owner}/{repo}/pulls/12/merge -f sha=$sha" "$r"
+expect_deny "cloud: gh api merge with a sha variable: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=\$SHA" "$r"
+expect_deny "cloud: gh api merge chained after another command: denied" "gh api -X PATCH repos/o/r/pulls/12 -f base=main && gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+expect_deny "cloud: gh api merge inside bash -c: denied" "bash -c 'gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha'" "$r"
+expect_deny "cloud: gh api auto_merge: denied" "gh api -X PUT repos/o/r/pulls/12/ccr/auto_merge -f merge_method=squash" "$r"
+FAKE_GH_HEAD_REF=child/unstamped; export FAKE_GH_HEAD_REF
+expect_deny "cloud: gh api merge of an unstamped head: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+FAKE_GH_HEAD_REF=child/x; FAKE_GH_BASE=main; export FAKE_GH_HEAD_REF FAKE_GH_BASE
+expect_deny "cloud: gh api merge with base=default branch: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+out=$(FAKE_GH_DEFAULT_FAIL=1 run_hook "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"); code=$?
+if [ "$code" = 0 ] && denied "$out"; then pass "cloud: default branch unreadable: denied"; else fail "cloud: default branch unreadable: denied (exit $code, got: $out)"; fi
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_allow "cloud: gh pr merge reads the PR through REST: allowed" "gh pr merge 12 --match-head-commit $sha" "$r"
+expect_allow "cloud: gh pr merge without a PR number finds it through REST: allowed" "gh pr merge --match-head-commit $sha" "$r"
+FAKE_GH_BASE=main; export FAKE_GH_BASE
+expect_deny "cloud: gh pr merge with base=default branch through REST: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+r2=$(new_repo cloud-noorigin)
+expect_deny "cloud: no origin to name the repo: denied" "gh pr merge 12 --match-head-commit $sha" "$r2"
+git -C "$r" checkout -qb topic/foo
+expect_allow "cloud: push to a topic with the default branch read through REST: allowed" "git push origin topic/foo" "$r"
+expect_deny "cloud: push to main with the default branch read through REST: denied" "git push origin HEAD:main" "$r"
+git -C "$r" checkout -q child/x
+unset FAKE_GH_GRAPHQL_FAIL
+
+# 引用符の中や grep・echo の引数に書いただけのものは止めない
+expect_allow "reader: grep for gh pr merge with an alternation: allowed" "grep -rn 'merge\\|gh pr merge' plugins/" "$r"
+expect_allow "reader: grep for git push in docs: allowed" "grep -n 'git push origin main' docs/hooks.md" "$r"
+expect_allow "reader: rg with a pipe in the pattern: allowed" "rg 'gh pr merge|gh api' docs | head -n 5" "$r"
+expect_allow "reader: echo of the merge form: allowed" "echo 'run gh api -X PUT repos/o/r/pulls/12/merge -f sha=X later'" "$r"
+expect_deny "reader: echo piped into sh: denied" "echo 'gh pr merge 12' | sh" "$r"
+expect_deny "reader: echo of a command substitution: denied" "echo \$(gh pr merge 12)" "$r"
+expect_deny "reader: grep output into xargs: denied" "grep -l x f | xargs gh pr merge" "$r"
+expect_deny "reader: rg --pre runs a command: denied" "rg --pre 'gh pr merge 12' x" "$r"
+expect_deny "quotes: edit then merge inside bash -c: denied" "bash -c 'gh pr edit 12 --base main; gh pr merge 12 --match-head-commit $sha'" "$r"
+# レビューで見つかった抜け道: コメントの ' や $'...' で引用符が閉じないまま、後ろの行が grep・echo の行に入る
+FAKE_GH_BASE=main; export FAKE_GH_BASE
+expect_deny "comment: apostrophe in a comment after echo, then push main: denied" "echo done # it's ok
+git push origin main" "$r"
+expect_deny "comment: apostrophe in a comment after rg, then push HEAD:main: denied" "rg -n foo docs # won't match
+git push origin HEAD:main" "$r"
+expect_deny "comment: apostrophe in a comment after echo, then merge base=main: denied" "echo merging # it's reviewed
+gh pr merge 5 --match-head-commit $sha" "$r"
+expect_deny "comment: apostrophe after printf, then gh api merge base=main: denied" "printf 'x\n' # don't wait
+gh api -X PUT repos/o/r/pulls/5/merge -f sha=$sha" "$r"
+expect_deny "ansi-c quote: echo \$'it\\'s', then push main: denied" "echo \$'it\\'s'; git push origin main" "$r"
+expect_deny "unclosed quote turns off the grep exemption: denied" "echo 'x
+git push origin main" "$r"
+expect_deny "two gh api on one line: denied" "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash -f commit_title='x gh api -X PUT repos/o/r/pulls/13/merge -f sha=$sha'" "$r"
+expect_deny "echo into a script, then run it: denied" "echo 'gh pr merge 5' > m.sh && ./m.sh" "$r"
+expect_deny "echo piped into ssh: denied" "echo 'git push origin main' | ssh localhost" "$r"
+expect_allow "comment: a commented-out merge is not a merge: allowed" "git status # then gh pr merge 5" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_deny "two sha fields on a gh api merge: denied" "gh api -X PUT repos/o/r/pulls/13/merge -f sha=1111111111111111111111111111111111111111 -f sha=$sha" "$r"
+expect_deny "GH_HOST before a gh api merge: denied" "GH_HOST=x.example gh api -X PUT repos/o/r/pulls/13/merge -f sha=$sha" "$r"
+expect_allow "comment line before a lone merge: allowed" "# let's merge
+gh pr merge 13 --match-head-commit $sha" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 
 # マージする MCP ツール
 mcp_input() { jq -n --arg t "$1" --argjson i "$2" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i, cwd: "/"}'; }

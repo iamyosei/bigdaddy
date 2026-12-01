@@ -57,8 +57,8 @@ briefing の SKILL.md の「分ける」節から、指示書が 2 枚以上の�
 - 守るのは文章ではなく hook。`hooks/topic-merge-guard.sh` は、default branch に変更を入れる agent のツール呼び出しを止める。
   - default branch に向く `git push`（記録があっても止める）と `git subtree push`
   - base が default branch の `gh pr merge`（`--auto` 付きも含む）
-  - `gh api` の `/merge`・`mergePullRequest`・`enablePullRequestAutoMerge`、`git/refs`・`contents`・`updateRef` などへの直接の書き込み
+  - 下の形のほかの `gh api` の `/merge`・`mergePullRequest`・自動マージ、`git/refs`・`contents`・`updateRef` などへの直接の書き込み
   - マージする MCP ツールと、ブランチに直接書く MCP ツール（書き込み先が default branch か、読めないとき）
 
-  base が topic の `gh pr merge` は、次の 3 つがすべて成り立つときだけ通す。PR の head が `review-stamp.sh` の記録と一致する。`--match-head-commit` でその SHA を固定している。cd 以外のコマンドとつないでいない。`--disable-auto` だけの呼び出しは通す。hook は default branch をリポジトリから求め、求められないときと PR を特定できないときは止める。
+  base が topic の `gh pr merge` は、次の 3 つがすべて成り立つときだけ通す。PR の head が `review-stamp.sh` の記録と一致する。`--match-head-commit` でその SHA を固定している。cd 以外のコマンドとつないでいない。GraphQL が使えない環境のための `gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<SHA>` も、同じ条件（SHA は 40 文字そのまま）で通す。`--disable-auto` だけの呼び出しは通す。hook は default branch をリポジトリから求め、求められないときと PR を特定できないときは止める。
   止められないのは、スクリプトファイル経由・alias・変数展開などの間接実行と、`gh repo edit` のような上に無い書き込み。守る相手は agent の勘違いと先走りで、意図的に回避する agent は想定しない。利用者が GitHub の画面や自分のシェルでマージするのは本来の経路なので、対象外。

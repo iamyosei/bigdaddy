@@ -30,7 +30,7 @@ Cursor (checked on 3.23.12) reads the Claude Code plugins enabled in `~/.claude/
 
 - Skills and hooks are read from the Claude Code install location. Update them with the Claude Code procedure (`claude plugin marketplace update bigdaddy` and `claude plugin update bigdaddy@bigdaddy`).
 - The SessionStart context also reaches Cursor, because the hook outputs JSON. Cursor discards stdout that is not JSON.
-- `CLAUDE_PLUGIN_ROOT` is not set in the shell of the Cursor agent. Call the scripts in the skill procedures from the `installPath` of `bigdaddy@bigdaddy` in `~/.claude/plugins/installed_plugins.json`.
+- `CLAUDE_PLUGIN_ROOT` is not set in the shell of the Cursor agent. The SessionStart context gives the bigdaddy location; use it in its place.
 
 The two known gaps are as follows.
 

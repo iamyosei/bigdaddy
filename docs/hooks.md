@@ -12,13 +12,13 @@ Before `git push`, the hook compares the head recorded as reviewed in isolation 
 
 ## PreToolUse (Bash, Monitor, terminal execution tools, and merge or direct-write MCP tools), topic-merge-guard
 
-The hook blocks agent tool calls that put changes into the default branch. It derives the default branch from the repository (for a git push destination, `origin/HEAD`, or `gh repo view` if it is absent; for `gh pr merge`, `gh repo view`). It also blocks when it cannot derive the default branch.
+The hook blocks agent tool calls that put changes into the default branch. It derives the default branch from the repository (for a git push destination, `origin/HEAD`, then `git ls-remote`, then gh; gh means `gh repo view`, or `gh api repos/<owner>/<repo>` where GraphQL is unavailable, as in cloud sessions). It also blocks when it cannot derive the default branch.
 
 What it blocks.
 
 - Pushes aimed at the default branch. `git push` and `git subtree push`. It blocks them even when a record exists. It also checks the settings `push.default=matching` and `remote.*.push`.
 - `gh pr merge` whose base is the default branch. This includes `--auto`. It also includes the form `gh pr -R <repo> merge`.
-- `/merge`, `mergePullRequest` and `enablePullRequestAutoMerge` in `gh api`, and direct writes to `git/refs`, `contents`, `updateRef` and similar. This includes multi-line input and here-documents.
+- `/merge`, `mergePullRequest` and auto-merge in `gh api`, other than the REST merge below, and direct writes to `git/refs`, `contents`, `updateRef` and similar. This includes multi-line input and here-documents.
 - MCP tools that merge, and direct-write MCP tools whose destination is the default branch or cannot be read.
 
 A `gh pr merge` whose base is anything else (a topic branch) passes only when all three of the following hold.
@@ -26,6 +26,8 @@ A `gh pr merge` whose base is anything else (a topic branch) passes only when al
 - The head SHA of the PR matches the record of `review-stamp.sh`.
 - The call pins that SHA with `--match-head-commit`.
 - The call is not chained with any command other than cd.
+
+Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f sha=<SHA>` passes under the same conditions, with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or a similar reader are not checked, unless the command could run that text (a shell, eval, xargs, ssh, an interpreter, command substitution, a redirect to a file, or a quote left open across lines).
 
 Other handling.
 
@@ -40,7 +42,7 @@ The agent and the user act with the same GitHub authentication. GitHub-side prot
 
 ## PreToolUse (Bash), skill-read-guard
 
-The hook blocks reading `SKILL.md` and playbooks under the plugin cache with cat, sed, head, tail, less, bat or awk. For the pstack `SKILL.md` (including the principles) and playbooks, the hook tells the agent to read the absolute path with the Read tool. For the `SKILL.md` of bigdaddy and yomiyasu, it tells the agent to start `<plugin>:<skill>` with the Skill tool. It also blocks reads through variables and for loops, to stay on the blocking side. It does not block files outside the cache, or ls, rg, grep, find and running scripts. It does not block when jq is absent.
+The hook blocks reading `SKILL.md` and playbooks under the plugin cache, or under `plugins/synced/` where claude.ai syncs plugins, with cat, sed, head, tail, less, bat or awk. For the pstack `SKILL.md` (including the principles) and playbooks, the hook tells the agent to read the absolute path with the Read tool. For the `SKILL.md` of bigdaddy and yomiyasu, it tells the agent to start `<plugin>:<skill>` with the Skill tool. It also blocks reads through variables and for loops, to stay on the blocking side. It does not block files outside those folders, or ls, rg, grep, find and running scripts. It does not block when jq is absent.
 
 ## PostToolUse (Bash)
 

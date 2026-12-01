@@ -121,13 +121,13 @@ What is compared are the current branch and the recorded branch named in the com
 
 ### Merges to the default branch
 
-`topic-merge-guard` derives the default branch from the repository. For git it uses `origin/HEAD` as the target, and otherwise `gh repo view`. If it cannot derive the default branch, it blocks.
+`topic-merge-guard` derives the default branch from the repository. For git it uses `origin/HEAD` as the target, then `git ls-remote`, and otherwise `gh repo view` or `gh api repos/<owner>/<repo>`. If it cannot derive the default branch, it blocks.
 
 ```mermaid
 flowchart TD
     A["Bash, Monitor, terminal execution tools,<br/>and MCP tools that merge or write directly"] --> B{"Does it change the default branch?"}
     B -->|"git push, gh api writes,<br/>gh pr merge with the default branch as base, and so on"| NG["Block"]
-    B -->|"gh pr merge with a topic branch as base"| C{"Do all three hold?<br/>1. The PR head matches the record<br/>2. The SHA is pinned with --match-head-commit<br/>3. Nothing but cd is chained"}
+    B -->|"gh pr merge, or gh api PUT .../pulls/N/merge,<br/>with a topic branch as base"| C{"Do all three hold?<br/>1. The PR head matches the record<br/>2. The SHA is pinned (--match-head-commit, or -f sha=)<br/>3. Nothing but cd is chained"}
     C -->|"All hold"| OK["Allow"]
     C -->|"Any is missing"| NG
     B -->|"Otherwise"| OK
