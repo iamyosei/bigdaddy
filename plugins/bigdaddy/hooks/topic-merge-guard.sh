@@ -219,9 +219,10 @@ status_reviewed() {
   srp=$1 sd=$2 ssha=$3
   printf '%s\n' "$ssha" | grep -Eq '^[0-9a-f]{40}$' || return 1
   [ -n "$srp" ] || srp=$(origin_repo "$sd") || return 1
-  # 一覧は新しい順。同じ context の最新だけを見る（後から failure を付ければ取り消せる）
-  sst=$(gh api "repos/$srp/commits/$ssha/statuses?per_page=100" 2>/dev/null \
-    | jq -r '[.[] | select(.context == "bigdaddy/isolated-review")][0].state // ""' 2>/dev/null) || return 1
+  printf '%s\n' "$srp" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || return 1
+  # 結合した status は context ごとの最新だけを持つので、順番やページを気にしなくてよい（後から failure を付ければ取り消せる）
+  sst=$(gh api "repos/$srp/commits/$ssha/status" 2>/dev/null \
+    | jq -r '[.statuses[]? | select(.context == "bigdaddy/isolated-review")][0].state // ""' 2>/dev/null) || return 1
   [ "$sst" = success ]
 }
 
@@ -249,7 +250,7 @@ check_reviewed() {
   reviewed=""
   [ -n "$common" ] && [ -f "$stamp" ] && reviewed=$(head -n1 "$stamp")
   if [ "$reviewed" != "$head_sha" ] && ! status_reviewed "$crepo" "$cdir" "$head_sha"; then
-    add "PR の head $head_ref @ $head_sha は、隔離レビューの記録（手元の記録は ${reviewed:-なし}。head のコミットに status bigdaddy/isolated-review も無い）と一致しない。差分全体を fresh な隔離レビュアーで再レビューし、blocking が 0 件になったら review-stamp.sh で記録し、push してから review-stamp.sh をもう一度実行し、merge する。"
+    add "PR の head $head_ref @ $head_sha は、隔離レビューの記録（手元の記録は ${reviewed:-なし}。head のコミットに status bigdaddy/isolated-review も無い）と一致しない。差分全体を fresh な隔離レビュアーで再レビューし、blocking が 0 件になったら review-stamp.sh で記録し、push してから review-stamp.sh --publish を実行し、merge する。"
     return 0
   fi
   # 確かめてからマージするまでの間に head が動いても、GitHub 側で止まるようにする

@@ -17,7 +17,7 @@ fakebin="$tmp/bin"
 mkdir -p "$fakebin"
 cat > "$fakebin/gh" <<'EOF'
 #!/bin/sh
-# 偽の gh。FAKE_GH_BASE_13 は PR 13 だけ base を変える。FAKE_GH_BASE・FAKE_GH_HEAD_REF・FAKE_GH_HEAD_SHA・FAKE_GH_DEFAULT で返す値を決め、FAKE_GH_FAIL=1 で全部失敗させる。FAKE_GH_STATUSES はコミットの status の一覧（JSON）。
+# 偽の gh。FAKE_GH_BASE_13 は PR 13 だけ base を変える。FAKE_GH_BASE・FAKE_GH_HEAD_REF・FAKE_GH_HEAD_SHA・FAKE_GH_DEFAULT で返す値を決め、FAKE_GH_FAIL=1 で全部失敗させる。FAKE_GH_STATUSES はコミットの status の配列（JSON）。
 [ "${FAKE_GH_FAIL:-}" = 1 ] && exit 1
 echo "gh $*" >> "${FAKE_GH_LOG:-/dev/null}"
 # FAKE_GH_GRAPHQL_FAIL=1 は、クラウドの環境のように GraphQL を使う pr view・repo view だけを失敗させる（REST の api は答える）。
@@ -31,9 +31,11 @@ case "$1 $2" in
     [ "${FAKE_GH_GRAPHQL_FAIL:-}" = 1 ] && exit 1
     [ "${FAKE_GH_DEFAULT_FAIL:-}" = 1 ] && exit 1
     printf '{"defaultBranchRef":{"name":"%s"}}\n' "${FAKE_GH_DEFAULT:-main}" ;;
-  api\ repos/*/*/commits/*/statuses*)
+  api\ repos/*/*/commits/*/status)
+    # FAKE_GH_STATUS_REPO と FAKE_GH_HEAD_SHA が合うときだけ答える（違う repo や SHA を見たら失敗させる）
     [ -n "${FAKE_GH_STATUSES:-}" ] || exit 1
-    printf '%s\n' "$FAKE_GH_STATUSES" ;;
+    [ "$2" = "repos/${FAKE_GH_STATUS_REPO:-o/h}/commits/$FAKE_GH_HEAD_SHA/status" ] || exit 1
+    printf '{"statuses":%s}\n' "$FAKE_GH_STATUSES" ;;
   "api -X")
     # review-stamp.sh が status を付ける POST。FAKE_GH_POST_FAIL=1 で失敗させる
     [ "${FAKE_GH_POST_FAIL:-}" = 1 ] && exit 1
@@ -443,19 +445,29 @@ r=$(new_repo handoff)
 git init -q --bare "$tmp/remotes/o/h.git"
 git -C "$r" remote add origin "$tmp/remotes/o/h.git"
 sha=$(head_of "$r")
+stampfile="$(git -C "$r" rev-parse --path-format=absolute --git-common-dir)/bigdaddy/review-stamps/child/x"
 out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp"); code=$?
-if [ "$code" = 0 ] && printf '%s' "$out" | grep -q 'push の後に' && ! grep -q 'statuses' "$log" 2>/dev/null; then pass "stamp: before push, no status and a hint to re-run"; else fail "stamp: before push, no status and a hint to re-run (exit $code, got: $out)"; fi
+if [ "$code" = 0 ] && printf '%s' "$out" | grep -q -- '--publish' && ! grep -q 'statuses' "$log" 2>/dev/null; then pass "stamp: before push, no status and a hint to run --publish"; else fail "stamp: before push, no status and a hint to run --publish (exit $code, got: $out)"; fi
 git -C "$r" push -q origin child/x 2>/dev/null
-out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp"); code=$?
-if [ "$code" = 0 ] && grep -q "api -X POST repos/o/h/statuses/$sha -f state=success -f context=bigdaddy/isolated-review" "$log"; then pass "stamp: after push, posts the status on the head"; else fail "stamp: after push, posts the status on the head (exit $code, got: $out; log: $(cat "$log" 2>/dev/null))"; fi
-echo more >> "$r/a.txt"; git -C "$r" commit -qam more
+out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp" --publish); code=$?
+if [ "$code" = 0 ] && grep -q "api -X POST repos/o/h/statuses/$sha -f state=success -f context=bigdaddy/isolated-review" "$log"; then pass "stamp --publish: after push, posts the status on the stamped head"; else fail "stamp --publish: after push, posts the status on the stamped head (exit $code, got: $out; log: $(cat "$log" 2>/dev/null))"; fi
+# レビューの後にテストだけのコミットを足して push しても、--publish は記録し直さず、status も付けない
+mkdir -p "$r/tests"; echo t > "$r/tests/t.sh"; git -C "$r" add -A; git -C "$r" commit -qm test-only
+git -C "$r" push -q origin child/x 2>/dev/null
 : > "$log"
-out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp"); code=$?
-if [ "$code" = 0 ] && ! grep -q 'statuses' "$log"; then pass "stamp: origin behind the head, no status"; else fail "stamp: origin behind the head, no status (exit $code, log: $(cat "$log"))"; fi
+out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp" --publish 2>&1); code=$?
+if [ "$code" = 1 ] && ! grep -q 'statuses' "$log" && [ "$(cat "$stampfile")" = "$sha" ]; then pass "stamp --publish: unreviewed commit after the stamp, no restamp and no status"; else fail "stamp --publish: unreviewed commit after the stamp, no restamp and no status (exit $code, got: $out; log: $(cat "$log"))"; fi
+(cd "$r" && PATH="$fakebin:$PATH" "$stamp" >/dev/null)
+echo more >> "$r/a.txt"; git -C "$r" commit -qam more
+(cd "$r" && PATH="$fakebin:$PATH" "$stamp" >/dev/null)
+: > "$log"
+out=$(cd "$r" && PATH="$fakebin:$PATH" "$stamp" --publish 2>&1); code=$?
+if [ "$code" = 1 ] && ! grep -q 'statuses' "$log"; then pass "stamp --publish: origin behind the head, no status, exit 1"; else fail "stamp --publish: origin behind the head, no status, exit 1 (exit $code, log: $(cat "$log"))"; fi
 git -C "$r" push -q origin child/x 2>/dev/null
 out=$(cd "$r" && FAKE_GH_POST_FAIL=1 PATH="$fakebin:$PATH" "$stamp" 2>&1); code=$?
-stampfile="$(git -C "$r" rev-parse --path-format=absolute --git-common-dir)/bigdaddy/review-stamps/child/x"
 if [ "$code" = 0 ] && [ "$(cat "$stampfile")" = "$(head_of "$r")" ] && printf '%s' "$out" | grep -q '付けられなかった'; then pass "stamp: status POST fails, local stamp kept, exit 0"; else fail "stamp: status POST fails, local stamp kept, exit 0 (exit $code, got: $out)"; fi
+out=$(cd "$r" && FAKE_GH_POST_FAIL=1 PATH="$fakebin:$PATH" "$stamp" --publish 2>&1); code=$?
+if [ "$code" = 1 ]; then pass "stamp --publish: status POST fails, exit 1"; else fail "stamp --publish: status POST fails, exit 1 (exit $code, got: $out)"; fi
 unset FAKE_GH_LOG
 sha=$(head_of "$r")
 rm -f "$stampfile"
@@ -467,6 +479,10 @@ FAKE_GH_GRAPHQL_FAIL=1; export FAKE_GH_GRAPHQL_FAIL
 expect_allow "handoff: cloud gh api merge with a success status: allowed" "gh api -X PUT repos/o/h/pulls/12/merge -f sha=$sha" "$r"
 unset FAKE_GH_GRAPHQL_FAIL
 expect_allow "handoff: -R names the repo for the status: allowed" "gh pr merge 12 -R o/h --match-head-commit $sha" "$tmp"
+expect_deny "handoff: -R names another repo, its status is not read: denied" "gh pr merge 12 -R o/other --match-head-commit $sha" "$tmp"
+FAKE_GH_STATUS_REPO=o/other; export FAKE_GH_STATUS_REPO
+expect_deny "handoff: success status only in another repo: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
+unset FAKE_GH_STATUS_REPO
 echo 1111111111111111111111111111111111111111 > "$stampfile"
 expect_allow "handoff: local stamp is older, status on the head: allowed" "gh pr merge 12 --match-head-commit $sha" "$r"
 rm -f "$stampfile"
@@ -478,6 +494,9 @@ FAKE_GH_STATUSES='[]'; export FAKE_GH_STATUSES
 expect_deny "handoff: no status at all: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
 unset FAKE_GH_STATUSES
 expect_deny "handoff: statuses unreadable: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
+FAKE_GH_STATUSES='[{"context":"bigdaddy/isolated-review","state":"success"}]'; export FAKE_GH_STATUSES
+expect_deny "handoff: -R in HOST/OWNER/REPO form is not a plain owner/repo: denied" "gh pr merge 12 -R github.com/o/h --match-head-commit $sha" "$tmp"
+unset FAKE_GH_STATUSES
 FAKE_GH_STATUSES='[{"context":"bigdaddy/isolated-review","state":"success"}]'; export FAKE_GH_STATUSES
 FAKE_GH_BASE=main; export FAKE_GH_BASE
 expect_deny "handoff: success status does not open the default branch: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
