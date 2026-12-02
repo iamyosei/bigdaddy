@@ -22,7 +22,7 @@ What it blocks.
 
 A `gh pr merge` whose base is the default branch passes. A `gh pr merge` whose base is anything else (a topic branch) passes only when all three of the following hold.
 
-- The head SHA of the PR matches the record of `review-stamp.sh`.
+- The head SHA of the PR matches the record of `review-stamp.sh`: the local file, or the commit status `bigdaddy/isolated-review` on the head. The status lets another session merge after the container that held the file is gone.
 - The call pins that SHA with `--match-head-commit`.
 - The call is not chained with any command other than cd.
 
