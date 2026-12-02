@@ -16,7 +16,7 @@ Four features set it apart.
 
 - Planning and implementation run in separate sessions. `briefing` only writes the brief and never writes code. The child session implements from the brief.
 - It limits when it asks you. It does not ask what observation and proxy answers can settle. Once implementation starts, it asks only about merging to the default branch, writing to production data, external sends and feature flags the brief does not name, and a change of direction.
-- Agents do not merge. A hook blocks merges and pushes to the default branch.
+- Agents ask before merging to the default branch. A hook lets only reviewed heads merge into a topic.
 - A different agent from the implementer does the review. It never sees the implementer's reasoning, and from the second round on it reviews only the fixed diff.
 
 ## Requirements
@@ -77,7 +77,7 @@ After the request, `briefing` asks about preferences and specs that observation 
 |---|---|
 | SessionStart | Puts the guidance on when to use briefing and poteto-mode into context |
 | `review-push-guard` | Before `git push`, compares against the recorded isolated-review head and blocks if anything other than tests or docs changed after it |
-| `topic-merge-guard` | Blocks agent tool calls that put changes into the default branch |
+| `topic-merge-guard` | Blocks agent merges of unreviewed heads into a topic branch |
 | `skill-read-guard` | Blocks reading a `SKILL.md` or playbook in the plugin cache with Bash read commands such as cat and sed |
 | Decision audit (PostToolUse, Stop) | Only when `BIGDADDY_JEV=1`, asks for a decision-mode audit |
 

@@ -119,21 +119,22 @@ flowchart TD
 
 What is compared are the current branch and the recorded branch named in the command. Documentation is limited to `README`, `CHANGELOG`, `LICENSE`, `CONTRIBUTING`, Markdown files under the root `docs/` and `doc/`, and `.rst` and `.adoc` files.
 
-### Merges to the default branch
+### Merges into a topic branch
 
-`topic-merge-guard` derives the default branch from the repository. For git it uses `origin/HEAD` as the target, then `git ls-remote`, and otherwise `gh repo view` or `gh api repos/<owner>/<repo>`. If it cannot derive the default branch, it blocks.
+`topic-merge-guard` reads the base of the PR and derives the default branch from the repository (`gh repo view` or `gh api repos/<owner>/<repo>`). A merge into the default branch passes, and pushes are not checked. If it cannot tell, it blocks.
 
 ```mermaid
 flowchart TD
-    A["Bash, Monitor, terminal execution tools,<br/>and MCP tools that merge or write directly"] --> B{"Does it change the default branch?"}
-    B -->|"git push, gh api writes,<br/>gh pr merge with the default branch as base, and so on"| NG["Block"]
+    A["Bash, Monitor, terminal execution tools,<br/>and MCP tools that merge"] --> B{"Which merge is it?"}
+    B -->|"MCP merge tools, other gh api merges,<br/>or a PR that cannot be identified"| NG["Block"]
+    B -->|"gh pr merge, or gh api PUT .../pulls/N/merge,<br/>with the default branch as base"| OK["Allow"]
     B -->|"gh pr merge, or gh api PUT .../pulls/N/merge,<br/>with a topic branch as base"| C{"Do all three hold?<br/>1. The PR head matches the record<br/>2. The SHA is pinned (--match-head-commit, or -f sha=)<br/>3. Nothing but cd is chained"}
-    C -->|"All hold"| OK["Allow"]
+    C -->|"All hold"| OK
     C -->|"Any is missing"| NG
-    B -->|"Otherwise"| OK
+    B -->|"Not a merge"| OK
 ```
 
-What it cannot stop is indirect execution through script files, aliases and variable expansion, and writes that are not in its list, such as `gh repo edit`. The guard targets an agent's misunderstanding and overeagerness. It does not assume an agent that evades it on purpose.
+What it cannot stop is indirect execution through script files, aliases and variable expansion. Direct writes to a topic branch (git push, ref writes) are not merges and pass; `review-push-guard` checks only branches with a record. The guard targets an agent's misunderstanding and overeagerness. It does not assume an agent that evades it on purpose.
 
 ## Topic state
 
