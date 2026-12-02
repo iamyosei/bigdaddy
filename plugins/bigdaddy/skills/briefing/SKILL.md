@@ -143,7 +143,7 @@ description: >-
 
 返す:
 
-- default branch（例: main）への PR のマージ。agent は default branch に入れない。topic branch への子 PR は、隔離レビュー済みの head なら子セッションがマージする。
+- default branch（例: main）への PR のマージ。agent は確かめずに default branch に入れない。topic branch への子 PR は、隔離レビュー済みの head なら子セッションがマージする。
 - 本番データへの書き込み
 - 指示書の「仕様で決めたこと」に書かれていない外部への送信（Slack、顧客、外部サービス）と、新しい feature flag の追加。書かれた範囲なら聞かずに実行する。
 - 方針の転換。指示書の「今 → 望む状態」または「成功条件」を書き換えないと完了できないときだけ。

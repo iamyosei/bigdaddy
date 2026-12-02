@@ -1,26 +1,27 @@
 #!/bin/sh
-# PreToolUse hook（Bash と、マージする MCP ツール）。agent が default branch に変更を入れる経路と、topic branch に未レビューの head を入れる経路を止める。
-# - default branch に向く git push を止める。refspec の先が default branch のもの、または default branch にいる状態からの push。
-#   review-push-guard.sh と違い、default branch へは review-stamp の記録があっても止める。
-# - gh pr merge は、base が default branch なら止める（--auto 付きも含む）。base がそれ以外（topic branch）なら、PR の head SHA が review-stamp.sh の記録（手元のファイルか、head のコミットの status bigdaddy/isolated-review）と一致するときだけ通す。
-# - gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<SHA> は、gh pr merge と同じ条件で通す（GraphQL が使えない環境の経路）。
-#   ほかの gh api の /merge・mergePullRequest・自動マージと、マージする MCP ツールの呼び出しを止める。
-# default branch は名前で決め打ちせず、リポジトリから求める（git push は origin/HEAD、git ls-remote、gh の順。gh は gh repo view、だめなら gh api repos/<owner>/<repo>）。
-# default branch へのマージは利用者が GitHub の画面か自分のシェルで行う。それは本来の経路で、この hook の対象外。
+# PreToolUse hook（Bash と、マージする MCP ツール）。agent が topic branch に未レビューの head を入れる経路を止める。
+# - gh pr merge は、base が default branch なら通す。base がそれ以外（topic branch）なら、PR の head SHA が review-stamp.sh の記録（手元のファイルか、head のコミットの status bigdaddy/isolated-review）と一致し、
+#   --match-head-commit でその SHA に固定したときだけ通す。--auto は topic 向けでは止める。
+# - gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge は、gh pr merge と同じ条件で通す（GraphQL が使えない環境の経路）。topic 向けは -f sha=<SHA> が要る。
+#   ほかの gh api の /merge（ブランチどうしの /merges を含む）・mergePullRequest・mergeBranch・自動マージと、マージする MCP ツールの呼び出しを止める。
+# default branch は名前で決め打ちせず、リポジトリから求める（gh repo view、だめなら gh api repos/<owner>/<repo>）。
+# Why: default branch への push とマージは止めない。利用者が外すと決めた（2026-12）。default branch に入れる前に利用者に確かめるかは、指示書と skill の手順で決める。
 # Why: agent と利用者は同じ GitHub 認証で動き、GitHub 側の保護だけでは区別できないので、agent の側の hook で止める。GitHub 側のブランチ保護や ruleset も使えるので、hook はそれと重ねて使う。
 #      守る相手は agent の勘違いと先走りで、意図的に回避する agent は想定しない。スクリプトファイル経由などの間接実行は見えない。
-# Why: 「default branch へは人間がマージ」「topic へはレビュー済み head だけ」を、文章ではなくここで守る。
+# Why: 「topic へはレビュー済み head だけ」を、文章ではなくここで守る。
 # Why: gh を使えない・PR を特定できない・記録を読めないときは止める側に倒す。通してよいと言える根拠が無いため。
+#      base が default branch かどうかを読めないときも止める（topic 向けかもしれないため）。
 #      jq が無い環境だけは入力を読めないので止めない。bigdaddy の hook はすべて jq を前提にしている。
 # Why: シェルの文法は正確には読まない。引用符の中の区切りを空白にしてから、引用符と置換の記号を空白にして区切りで行に分け、
-#      行ごとに見る。曖昧なもの（PR の指定が 2 つ以上に見える、--auto、gh の前に別のコマンドがある）は止める。
+#      行ごとに見る。曖昧なもの（PR の指定が 2 つ以上に見える、gh の前に別のコマンドがある、ほかのコマンドとつないだ）は、
+#      どの PR のどの base を見たか決められないので、default branch 向けでも止める。
 set -u
 
 input=$(cat) || exit 0
 if ! command -v jq >/dev/null 2>&1; then
-  # jq が無くても、merge か push を含む入力は止める（JSON は手で組む）。それ以外は通す。
+  # jq が無くても、merge か gh api を含む入力は止める（JSON は手で組む）。それ以外は通す。
   case "$input" in
-    *merge*|*Merge*|*push*|*"gh api"*)
+    *merge*|*Merge*|*"gh api"*)
       printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"bigdaddy topic-merge-guard: jq が無いので入力を確かめられない。jq を入れるか、利用者が実行する。"}}'
       ;;
   esac
@@ -43,15 +44,7 @@ case "$tool" in
       *merge*|*Merge*)
         # 自動マージを切る呼び出しは止めない
         case "$tool" in *set_auto_merge) printf '%s' "$input" | jq -e '.tool_input.enabled == false' >/dev/null 2>&1 && exit 0 ;; esac
-        mcp_reason="マージする MCP ツール（$tool）は使わない。base と head を確かめられない。topic branch へのマージは gh pr merge（GraphQL が使えない環境では gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<SHA>）を使う。default branch へのマージは利用者がする。" ;;
-      *push_files*|*create_or_update_file*|*delete_file*|*update_ref*|*create_ref*|*createCommitOnBranch*)
-        # ブランチに直接書く MCP ツール。branch が default branch か、読めないときは止める
-        mbranch=$(printf '%s' "$input" | jq -r '.tool_input.branch // .tool_input.ref // ""' 2>/dev/null)
-        mbranch=${mbranch#refs/heads/}
-        mdefault=$(git -C "$cwd" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-        [ -n "$mdefault" ] || mdefault=$(cd "$cwd" 2>/dev/null && gh repo view --json defaultBranchRef 2>/dev/null | jq -r '.defaultBranchRef.name // ""' 2>/dev/null)
-        if [ -n "$mbranch" ] && [ -n "$mdefault" ] && [ "$mbranch" != "$mdefault" ]; then exit 0; fi
-        mcp_reason="ブランチに直接書く MCP ツール（$tool）で、書き込み先（${mbranch:-指定なし}）が default branch（${mdefault:-読めない}）か、確かめられない。default branch への変更は利用者が PR をマージして入れる。作業ブランチを指定して PR を出す。" ;;
+        mcp_reason="マージする MCP ツール（$tool）は使わない。base と head を確かめられない。gh pr merge（GraphQL が使えない環境では gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge）を使う。default branch 向けならそのまま通る。" ;;
       *) exit 0 ;;
     esac
     jq -n --arg r "bigdaddy topic-merge-guard:
@@ -59,28 +52,31 @@ $mcp_reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecis
     exit 0 ;;
 esac
 
-case "$cmd" in *merge*|*Merge*|*push*|*api*) ;; *) exit 0 ;; esac
+case "$cmd" in *merge*|*Merge*|*api*) ;; *) exit 0 ;; esac
 
 # Why: 引用符の中の区切り（| ; & 改行）は空白にしてから行に分ける。grep "a\|gh pr merge" のように、
 #      引用符の中の文字列が別のコマンドに見えて止める誤検知を減らす。bash -c '...' の中身は 1 行にまとまり、
 #      gh より前に bash -c が残るので止まる。引用符が閉じていなければ、残りを全部中身とみなす。
 #      語の頭の # から行末はコメントとして消す（コメントの中の ' で引用符が開いたことにしない）。$'...' の中の \' は引用符を閉じない。
-joined=$(printf '%s\n' "$cmd" | sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}')
+# 行末の \ が奇数個のときだけつなぐ（\\ は文字の \ で、改行はコマンドの区切りのまま）
+joined=$(printf '%s\n' "$cmd" | awk '{ line = buf $0; buf = "" } match(line, /\\+$/) && RLENGTH % 2 == 1 { buf = substr(line, 1, length(line) - 1); next } { print line } END { if (buf != "") print buf }')
 neutral=$(printf '%s\n' "$joined" | awk -v sq="'" '
 BEGIN { q = "" }
 {
-  n = length($0); prev = " "
+  n = length($0); prev = " "; nd = 0
   for (i = 1; i <= n; i++) {
     c = substr($0, i, 1)
     if (q == "") {
-      if (c == "\\") { printf "%s%s", c, substr($0, i + 1, 1); i++; prev = "x"; continue }
+      if (c == "\\") { printf "%s%s", c, substr($0, i + 1, 1); i++; prev = "x"; nd = 0; continue }
       if (c == "#" && prev ~ /[ \t;&|(]/) break
-      if (c == sq) q = (prev == "$" ? "ansi" : sq)
+      # $$ のあとの引用符は普通の引用符。直前の $ が奇数個のときだけ ANSI-C 引用符とみなす
+      if (c == sq) q = (nd % 2 == 1 ? "ansi" : sq)
       else if (c == "\"") q = c
     } else if ((q == "\"" || q == "ansi") && c == "\\") { printf "%s%s", c, substr($0, i + 1, 1); i++; continue }
     else if (c == q || (q == "ansi" && c == sq)) q = ""
     else if (c == "|" || c == ";" || c == "&") c = " "
     printf "%s", c
+    nd = (c == "$" ? nd + 1 : 0)
     prev = c
   }
   # 引用符の中の改行は空白にして、次の行とつなぐ
@@ -95,9 +91,7 @@ text=$(printf '%s\n' "$neutral" | tr -d "\"'" | tr '$()`\\{}' '       ' | sed -E
 repo_flag='([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+|[[:space:]]+--repo=[^[:space:]]+|[[:space:]]+-R[^[:space:]=]+)*'
 gh_pr_merge="(^|[[:space:]])([^[:space:]]*/)?gh${repo_flag}[[:space:]]+pr${repo_flag}[[:space:]]+merge([[:space:]]|\$)"
 gh_api='(^|[[:space:]])([^[:space:]]*/)?gh[[:space:]]+api([[:space:]]|$)'
-git_push='(^|[[:space:]])([^[:space:]]*/)?git([[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)'
-git_subtree_push='(^|[[:space:]])([^[:space:]]*/)?git([[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+subtree[[:space:]]+push([[:space:]]|$)'
-printf '%s\n' "$text" | grep -Eq "$gh_pr_merge|$gh_api|$git_push|$git_subtree_push" || exit 0
+printf '%s\n' "$text" | grep -Eq "$gh_pr_merge|$gh_api" || exit 0
 
 abs() {
   # shellcheck disable=SC2088
@@ -141,7 +135,7 @@ non_assign_before() {
   set +f
 }
 
-# Why: grep や echo の引数に gh pr merge・git push の文字列があるだけの行は、実行しないので見ない。
+# Why: grep や echo の引数に gh pr merge・gh api の文字列があるだけの行は、実行しないので見ない。
 #      コマンド置換・プロセス置換があるときと、どれかの行が文字列をコマンドとして実行しうるもの（sh・eval・xargs など）で
 #      始まるときは、grep や echo の出力が実行されうるので見る。rg --pre は外部コマンドを動かすので見る。
 #      出力をファイルに書く行（> や tee）も、そのファイルを同じコマンドで実行しうるので見る。
@@ -226,10 +220,10 @@ status_reviewed() {
   [ "$sst" = success ]
 }
 
-# base が default branch でなく、head がレビュー済みの記録と一致し、マージする head が固定されているかを見る。
-# $1 は pr_info の出力、$2 は owner/repo、$3 は場所、$4 は固定した SHA、$5 は cli（gh pr merge）か api（gh api の merge）
+# base が default branch なら通す。それ以外（topic branch）なら、head がレビュー済みの記録と一致し、マージする head が固定されているかを見る。
+# $1 は pr_info の出力、$2 は owner/repo、$3 は場所、$4 は固定した SHA、$5 は cli（gh pr merge）か api（gh api の merge）、$6 は --auto なら 1
 check_reviewed() {
-  info=$1 crepo=$2 cdir=$3 pin=$4 how=$5
+  info=$1 crepo=$2 cdir=$3 pin=$4 how=$5 cauto=${6:-}
   base=$(printf '%s' "$info" | jq -r '.baseRefName // ""' 2>/dev/null)
   head_ref=$(printf '%s' "$info" | jq -r '.headRefName // ""' 2>/dev/null)
   head_sha=$(printf '%s' "$info" | jq -r '.headRefOid // ""' 2>/dev/null)
@@ -241,8 +235,9 @@ check_reviewed() {
     add "リポジトリの default branch を読めない（gh repo view も gh api repos/<owner>/<repo> も失敗した）。base=$base がそれかどうか決められない。"
     return 0
   fi
-  if [ "$base" = "$default" ]; then
-    add "base が default branch（$base）の PR（head $head_ref）は、agent がマージしない。利用者が PR の QA の結果と判断の記録を確かめてマージする。PR の URL を利用者に渡して止まる。"
+  [ "$base" = "$default" ] && return 0
+  if [ -n "$cauto" ]; then
+    add "base が topic branch（$base）の PR に gh pr merge --auto は使わない。あとから入る head がレビュー済みと一致する保証が無い。"
     return 0
   fi
   common=$(cd "$cdir" 2>/dev/null && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
@@ -280,7 +275,7 @@ check_api_merge() {
     add "gh api の merge を「$aw」の中から呼ぶ形は使わない。$api_merge_form を単独のコマンドで実行する。"
     return 0
   fi
-  method="" apath="" asha="" bad="" skip="" npath=0
+  method="" apath="" asha="" bad="" skip="" npath=0 ahost=""
   set -f
   # shellcheck disable=SC2086
   for tok in $arest; do
@@ -299,6 +294,9 @@ check_api_merge() {
         -f*|-F*) fv=${tok#-?} ;;
         --field=*|--raw-field=*) fv=${tok#*=} ;;
         --silent) continue ;;
+        # 別のホストに向ける。base は github.com から読むので、default branch 向けでも通さない
+        --hostname) ahost=1; bad="$bad $tok"; skip=out; continue ;;
+        --hostname=*) ahost=1; bad="$bad $tok"; continue ;;
         \>|\>\>|[0-9]\>|[0-9]\>\>) skip=out; continue ;;
         [0-9]\>*|\>*) continue ;;
         -*) bad="$bad $tok"; continue ;;
@@ -313,6 +311,20 @@ check_api_merge() {
   done
   set +f
   method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
+  # base が default branch なら、フィールド（commit_title など）や sha を問わず通す。PR はパスから 1 つに決める。
+  # Why: オプション（-q・-p など）が付いていたら通さない。引用符を外すので、空の値（-q ''）の後ろの語が値かパスか決められない。
+  #      pulls/<番号>/merge が 2 か所に見えるときも通さない。
+  aflags=$(printf '%s\n' "$bad" | tr ' ' '\n' | grep -c '^-')
+  amerges=$(printf '%s\n' "$arest" | grep -Eo 'pulls/[0-9]+/merge' | wc -l)
+  if [ -z "$ahost" ] && [ "$aflags" -eq 0 ] && [ "$amerges" -eq 1 ] && [ "$npath" -eq 1 ] && [ "$method" = PUT ] && printf '%s\n' "$apath" | grep -Eq '^repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pulls/[0-9]+/merge$'; then
+    drepo=$(printf '%s' "$apath" | cut -d/ -f2-3)
+    if dinfo=$(pr_info "$(printf '%s' "$apath" | cut -d/ -f5)" "$drepo" "$adir") && [ -n "$dinfo" ]; then
+      dbase=$(printf '%s' "$dinfo" | jq -r '.baseRefName // ""' 2>/dev/null)
+      if [ -n "$dbase" ] && ddef=$(default_of "$drepo" "$adir") && [ "$dbase" = "$ddef" ]; then
+        return 0
+      fi
+    fi
+  fi
   if [ -n "$bad" ] || [ "$npath" -ne 1 ] || [ "$method" != PUT ]; then
     add "gh api の merge は、$api_merge_form の形だけ通す。owner と repo はそのまま書き、ほかのオプションやフィールド（${bad# }）は付けない。"
     return 0
@@ -370,10 +382,6 @@ check_merge() {
 
   # 自動マージを切るだけの呼び出しは、マージしないので通す
   [ -n "$disable_auto" ] && [ -z "$auto" ] && return 0
-  if [ -n "$auto" ]; then
-    add "gh pr merge --auto は使わない。あとから入る head がレビュー済みと一致する保証が無い。"
-    return 0
-  fi
   if [ "$positionals" -gt 1 ]; then
     add "gh pr merge の PR の指定が 2 つ以上に見える（$rest）。どの PR を見ればよいか決められない。PR は 1 つだけ、--body や --subject の値は使わず（本文は --body-file）、--match-head-commit にはコマンド置換を使わず SHA をそのまま書く。"
     return 0
@@ -389,118 +397,7 @@ check_merge() {
     add "PR を特定できない（${target:-<いまのブランチ>} を gh pr view でも gh api でも読めなかった）。gh を使えて、PR が 1 つに決まるときだけ通す。"
     return 0
   fi
-  check_reviewed "$info" "$repo" "$dir" "$match" cli
-}
-
-# --git-dir・GIT_DIR= で別のリポジトリを指す形に対応して、check_push_inner を呼ぶ
-check_push() {
-  gline=$1 gbase=$2
-  gdir=""
-  prev=""
-  set -f
-  # shellcheck disable=SC2086
-  for tok in $gline; do
-    case "$prev" in --git-dir) gdir=$(abs "$tok" "$gbase") ;; esac
-    case "$tok" in
-      --git-dir=*) gdir=$(abs "${tok#--git-dir=}" "$gbase") ;;
-      GIT_DIR=*) gdir=$(abs "${tok#GIT_DIR=}" "$gbase") ;;
-    esac
-    prev=$tok
-  done
-  set +f
-  if [ -n "$gdir" ]; then GIT_DIR=$gdir; export GIT_DIR; fi
-  check_push_inner "$gline" "$gbase"
-  unset GIT_DIR
-  return 0
-}
-
-# git push の先が default branch なら理由を足す。$1 は 1 行、$2 は git の場所
-check_push_inner() {
-  pline=$1 pdir=$2
-  set -f
-  prev=""
-  # shellcheck disable=SC2086
-  for tok in $pline; do
-    case "$prev" in -C) pdir=$(abs "$tok" "$pdir") ;; esac
-    prev=$tok
-  done
-  set +f
-  rest=$(printf '%s\n' "$pline" | sed -E 's/^.*(^|[[:space:]])git([[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)//')
-  every="" npos=0 refs="" skip=""
-  set -f
-  # shellcheck disable=SC2086
-  for tok in $rest; do
-    case "$skip" in value) skip=""; continue ;; esac
-    case "$tok" in
-      --al*|--m*|--b*) every=1 ;;
-      -o|--push-option|--repo|--receive-pack|--exec) skip=value ;;
-      -*) ;;
-      *) npos=$((npos + 1)); [ "$npos" -ge 2 ] && refs="$refs $tok" ;;
-    esac
-  done
-  set +f
-
-  default=$(git -C "$pdir" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-  # timeout が無い環境（macOS など）では、ネットワークで止まりうる ls-remote を飛ばして gh に進む
-  [ -n "$default" ] || ! command -v timeout >/dev/null 2>&1 || default=$(cd "$pdir" 2>/dev/null && GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p' | head -n1)
-  [ -n "$default" ] || default=$(default_of "" "$pdir") || default=""
-  if [ -z "$default" ]; then
-    add "git push の先が default branch かどうか決められない（origin/HEAD も git ls-remote も gh repo view も gh api も読めない）。default branch を読めるときだけ通す。"
-    return 0
-  fi
-  current=$(git -C "$pdir" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
-  hit=""
-  [ -n "$every" ] && hit="--all・--mirror は default branch も送る"
-  set -f
-  # shellcheck disable=SC2086
-  for ref in $refs; do
-    ref=${ref#+}
-    case "$ref" in *:*) dst=${ref#*:} ;; *) dst=$ref ;; esac
-    dst=${dst#refs/heads/}
-    dst=${dst#heads/}
-    [ "$dst" = HEAD ] && dst=$current
-    [ "$dst" = @ ] && dst=$current
-    [ -z "$dst" ] && hit="$ref は一致するブランチを全部送る形で、default branch を含みうる"
-    case "$dst" in *\**) hit="$ref はワイルドカードで default branch を含みうる" ;; esac
-    [ "$dst" = "$default" ] && hit="$ref の送り先が default branch（$default）"
-  done
-  set +f
-  # 同じコマンドの中でブランチを切り替えると、HEAD や現在のブランチが hook の見ている状態と変わる
-  if printf '%s\n' "$text" | grep -Fqw -- "$default" && printf '%s\n' "$text" | grep -Eq '(^|[[:space:]])(checkout|switch|reset|merge|rebase|branch)([[:space:]]|$)'; then
-    hit="同じコマンドの中に default branch（$default）の名前とブランチの切り替えがあり、送り先が切り替わりうる"
-  fi
-  if printf '%s\n' "$text" | grep -Eq '(^|[[:space:]])(checkout|switch)[[:space:]]+(-|@[[:space:]]+-[0-9]*)([[:space:]]|$)'; then
-    hit="同じコマンドの中で直前のブランチへ切り替えていて、送り先が切り替わりうる"
-  fi
-  case " $pline " in
-    *" push.default=matching "*|*" push.default=current "*) hit="push.default の指定で送り先が変わりうる" ;;
-  esac
-  for tok in $pline; do
-    case "$tok" in
-      remote.*.push=*)
-        rv=${tok#*.push=}; rv=${rv#+}; rv=${rv##*:}; rv=${rv#refs/heads/}
-        [ "$rv" = "$default" ] && hit="-c の remote.*.push が default branch を指している" ;;
-    esac
-  done
-  # A6: 設定ファイルの送り先
-  if [ -z "$refs" ]; then
-    pdef=$(git -C "$pdir" config push.default 2>/dev/null || true)
-    rpush=$(git -C "$pdir" config --get-regexp '^remote\..*\.push$' 2>/dev/null | sed 's|refs/heads/||g')
-    if [ "$pdef" = matching ]; then hit="設定の push.default=matching は default branch も送る"; fi
-    if [ -n "$rpush" ] && printf '%s\n' "$rpush" | grep -Eq "(^|[[:space:]:])$default([[:space:]]|\$)"; then
-      hit="設定の remote.*.push が default branch を含む"
-    fi
-  fi
-  if [ -z "$refs" ] && [ -n "$current" ]; then
-    upstream=$(git -C "$pdir" config "branch.$current.merge" 2>/dev/null | sed 's|^refs/heads/||')
-    if [ "$current" = "$default" ] || [ "$upstream" = "$default" ]; then
-      hit="いまのブランチ（$current）の送り先が default branch（$default）"
-    fi
-  fi
-  if [ -n "$hit" ]; then
-    add "default branch（$default）への git push は、agent がしない（$hit）。変更は topic branch か作業ブランチの PR で出し、default branch へのマージは利用者がする。"
-  fi
-  return 0
+  check_reviewed "$info" "$repo" "$dir" "$match" cli "$auto"
 }
 
 base_dir=$cwd
@@ -535,7 +432,7 @@ while IFS= read -r line; do
   if [ "$is_merge" = api ]; then
     merge_lines=$((merge_lines + 1))
     if [ -n "$tabid" ] && [ -z "$tab_reason_added" ]; then
-      add "既存のタブ（tab_id）で実行する push・merge は、前の cd の結果が見えず、送り先を確かめられない。tab_id を付けず、cwd を指定して実行する。"
+      add "既存のタブ（tab_id）で実行する merge は、前の cd の結果が見えず、どのリポジトリの記録を見るか確かめられない。tab_id を付けず、cwd を指定して実行する。"
       tab_reason_added=1
     fi
     check_api_merge "$line" "$base_dir"
@@ -543,15 +440,9 @@ while IFS= read -r line; do
   fi
   flat="$flat $line"
   printf '%s\n' "$line" | grep -Eq "$gh_api" && api_seen=1
-  if printf '%s\n' "$line" | grep -Eq "$git_subtree_push"; then
-    add "git subtree push は、送り先が default branch かどうか確かめられないので使わない。"
-  fi
-  if [ -n "$tabid" ] && [ -z "$tab_reason_added" ] && printf '%s\n' "$line" | grep -Eq "$git_push|$git_subtree_push|$gh_pr_merge"; then
-    add "既存のタブ（tab_id）で実行する push・merge は、前の cd の結果が見えず、送り先を確かめられない。tab_id を付けず、cwd を指定して実行する。"
+  if [ -n "$tabid" ] && [ -z "$tab_reason_added" ] && printf '%s\n' "$line" | grep -Eq "$gh_pr_merge"; then
+    add "既存のタブ（tab_id）で実行する merge は、前の cd の結果が見えず、どのリポジトリの記録を見るか確かめられない。tab_id を付けず、cwd を指定して実行する。"
     tab_reason_added=1
-  fi
-  if printf '%s\n' "$line" | grep -Eq "$git_push"; then
-    check_push "$line" "$base_dir"
   fi
   if printf '%s\n' "$line" | grep -Eq "$gh_pr_merge"; then
     rest=$(printf '%s\n' "$line" | sed -E "s#^.*${gh_pr_merge}##")
@@ -577,15 +468,20 @@ EOF
 # gh api は、ヒアドキュメントやパイプで本文を渡せるので、コマンド全体を 1 行にして見る。
 # 上で確かめた PR マージの行（repos/<owner>/<repo>/pulls/<番号>/merge）は除く。gh api を grep・echo の引数として書いただけなら見ない。
 if [ -n "$api_seen" ]; then
-  if printf '%s\n' "$flat" | grep -Eq '/merge|mergePullRequest|enablePullRequestAutoMerge|auto_merge|AutoMerge'; then
+  if printf '%s\n' "$flat" | grep -Eq '/merge|mergePullRequest|mergeBranch|enablePullRequestAutoMerge|auto_merge|AutoMerge'; then
     add "gh api で PR をマージする形は、$api_merge_form のほかは使わない。GraphQL が使えるなら gh pr merge を使う。"
-  fi
-  if printf '%s\n' "$flat" | grep -Eq '(-X|--method)[[:space:]=]*[A-Za-z]*(POST|PUT|PATCH|DELETE|post|put|patch|delete)|[[:space:]]-[fF][^[:space:]]*|[[:space:]](--field|--raw-field|--input)([[:space:]=]|$)' \
-    && printf '%s\n' "$flat" | grep -Eq '/git/refs|/contents/|/branches/|/merges|updateRef|createRef|createCommitOnBranch|mergeBranch'; then
-    add "gh api でブランチに直接書く形は、書き込み先が default branch かどうか確かめられないので使わない。git の push と PR を使う。"
   fi
 fi
 
+# gh を含み merge の語があるコマンドでは、コマンド置換（`...`・$(...)）を使わせない。置換の中の # や ; で、hook が読む PR と実際にマージする PR がずれるため。
+# 置換の中の # はコメントとして読み飛ばすので、行の分け方に頼らず、もとのコマンドの文字で決める
+# .mergeable を読むだけの呼び出しは止めない
+case "$cmd" in
+  *'`'*|*'$('*)
+    if printf '%s\n' "$cmd" | grep -Eq '/merge|mergePullRequest|mergeBranch|AutoMerge|auto_merge|[[:space:]]pr[[:space:]].*[Mm]erge'; then
+      add "gh pr merge・gh api の merge を含みうるコマンドでは、コマンド置換（\`...\`・\$(...)）を使わない。PR 番号と SHA はそのまま書く。"
+    fi ;;
+esac
 # マージは、cd 以外のコマンドとつないで実行しない（確かめたあとに PR や head を変えられるため）
 if [ "$merge_lines" -gt 0 ] && [ "$other_lines" -gt 0 ]; then
   add "gh pr merge・gh api の merge は、cd 以外のコマンドとつなげない（確かめたあとに PR の base や head を変えられるため）。単独のコマンドで実行する。"

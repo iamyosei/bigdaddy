@@ -10,30 +10,29 @@ How the hooks that bigdaddy registers with Claude Code work. The registration is
 
 Before `git push`, the hook compares the head recorded as reviewed in isolation by `review-stamp.sh` of review-triage-loop with the head of the branch. It compares the current branch and the recorded branch named in the command. If anything other than tests and documents changed after the record, the hook blocks the push and asks for a re-review and a new record (and new screenshots if the change is to the UI). It does not block a branch that has no record.
 
-## PreToolUse (Bash, Monitor, terminal execution tools, and merge or direct-write MCP tools), topic-merge-guard
+## PreToolUse (Bash, Monitor, terminal execution tools, and merge MCP tools), topic-merge-guard
 
-The hook blocks agent tool calls that put changes into the default branch. It derives the default branch from the repository (for a git push destination, `origin/HEAD`, then `git ls-remote`, then gh; gh means `gh repo view`, or `gh api repos/<owner>/<repo>` where GraphQL is unavailable, as in cloud sessions). It also blocks when it cannot derive the default branch.
+The hook blocks agent merges that would put an unreviewed head into a topic branch. It does not block pushes or merges to the default branch (since 0.17.0). The brief and skills decide whether to ask you first. The hook derives the default branch from the repository (`gh repo view`, or `gh api repos/<owner>/<repo>` where GraphQL is unavailable, as in cloud sessions). It blocks a merge when it cannot tell whether the base is the default branch.
 
 What it blocks.
 
-- Pushes aimed at the default branch. `git push` and `git subtree push`. It blocks them even when a record exists. It also checks the settings `push.default=matching` and `remote.*.push`.
-- `gh pr merge` whose base is the default branch. This includes `--auto`. It also includes the form `gh pr -R <repo> merge`.
-- `/merge`, `mergePullRequest` and auto-merge in `gh api`, other than the REST merge below, and direct writes to `git/refs`, `contents`, `updateRef` and similar. This includes multi-line input and here-documents.
-- MCP tools that merge, and direct-write MCP tools whose destination is the default branch or cannot be read.
+- `gh pr merge --auto` whose base is a topic branch.
+- `/merge` (including `/merges`, which merges one branch into another), `mergePullRequest`, `mergeBranch` and auto-merge in `gh api`, other than the REST merge below. This includes multi-line input and here-documents.
+- MCP tools that merge, even into the default branch. The hook does not read their base. `gh pr merge` works for the default branch.
 
-A `gh pr merge` whose base is anything else (a topic branch) passes only when all three of the following hold.
+A `gh pr merge` whose base is the default branch passes. A `gh pr merge` whose base is anything else (a topic branch) passes only when all three of the following hold.
 
 - The head SHA of the PR matches the record of `review-stamp.sh`: the local file, or the commit status `bigdaddy/isolated-review` on the head. The status lets another session merge after the container that held the file is gone.
 - The call pins that SHA with `--match-head-commit`.
 - The call is not chained with any command other than cd.
 
-Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f sha=<SHA>` passes under the same conditions, with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or a similar reader are not checked, unless the command could run that text (a shell, eval, xargs, ssh, an interpreter, command substitution, a redirect to a file, or a quote left open across lines).
+Where GraphQL is unavailable, `gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge` passes under the same conditions. For a topic branch it needs `-f sha=<SHA>` with the full 40-character SHA. The hook reads the PR through `gh api` in that case. Lines whose command is grep, rg, echo or a similar reader are not checked, unless the command could run that text (a shell, eval, xargs, ssh, an interpreter, command substitution, a redirect to a file, or a quote left open across lines).
 
 Other handling.
 
 - A call with only `--disable-auto` passes.
-- It also blocks forms that cannot use `gh`, and forms where the PR cannot be identified (those that seem to name two or more PRs, including those through xargs).
-- Without jq, it blocks input that contains merge, push or `gh api`.
+- It also blocks forms that cannot use `gh`, and forms where the PR cannot be identified (those that seem to name two or more PRs, including those through xargs, merges chained with other commands, or command substitution), even when the base is the default branch.
+- Without jq, it blocks input that contains merge or `gh api`.
 - How a hook timeout is handled is a Claude Code specification. This document cannot decide it.
 
 ### Assumptions

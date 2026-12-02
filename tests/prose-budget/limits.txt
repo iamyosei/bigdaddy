@@ -1,12 +1,12 @@
 # <上限の文字数> <リポジトリ直下からのパス>。パスの昇順。扱いは docs/development.md の "Prose limits" 節。
-5826 README.md
+5849 README.md
 2981 docs/development.md
-5245 docs/hooks.md
-12110 docs/internals.md
+5261 docs/hooks.md
+12237 docs/internals.md
 4123 docs/setup.md
 6606 docs/workflow.md
 5698 plugins/bigdaddy/skills/agent-reasoning-playbook/SKILL.md
-14289 plugins/bigdaddy/skills/briefing/SKILL.md
+14294 plugins/bigdaddy/skills/briefing/SKILL.md
 11131 plugins/bigdaddy/skills/briefing/references/brief-template.md
 2322 plugins/bigdaddy/skills/briefing/references/naze-naze.md
 1179 plugins/bigdaddy/skills/briefing/references/proxy-answers.md

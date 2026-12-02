@@ -1,6 +1,6 @@
 {
   "name": "bigdaddy",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "利用者の作業流儀。入口は briefing、実装・検証・PR の部品は pstack を呼ぶ",
   "author": {
     "name": "Yosei Ito",
