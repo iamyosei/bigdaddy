@@ -84,10 +84,10 @@ Bug fix で、安く局所的な回帰テストが書けるなら、pstack の `
 0. PR のタイトルは、「repo の約束」にある ID を使い、`<ID>: <要約>` にする。ブランチ名は `<ID>/<要約>` で、ID が入っている。PR のタイトルとブランチ名とセッションの title は変えない（親が実状態を照合する手がかりにする）。状態の JSON は親だけが書き換え、子は触らない。子はマージしたら終わり、QA は始めない。
 1. push の前に、fresh な隔離レビュアーにかける。回ごとの範囲は `bigdaddy:review-triage-loop` の `references/isolated-review.md` の「回ごとの範囲」。2 回目以降の blocking は、冒頭の「隔離レビューの回し方」のとおり親に送る。blocking が 0 件になったら、`review-triage-loop` の `scripts/review-stamp.sh` で head を記録する。
 2. 作業ブランチを push し、base=topic の PR を作る。本文に「判断の記録」節を置く。重要と判定されたものが無ければ「なし」と書く。push のあとで head が動いたら（先にマージされた子に追従したときを含む）、記録した head からの差分を 2 回目以降の範囲で再レビューし、記録をし直して、もう一度 push する。
-3. CI が緑なら、`gh pr merge <番号> --squash --match-head-commit <記録した head の SHA>`（方式はリポジトリの慣習に従う）を単独のコマンドで自分で実行する。SHA はコマンド置換にせず、そのまま書く（`gh pr view <番号> --json headRefOid` で読める）。PR の指定は番号 1 つだけにする。GraphQL が使えず `gh pr merge` が失敗する環境（クラウドなど）では、代わりに `gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<記録した head の 40 文字の SHA> -f merge_method=squash` を単独のコマンドで実行する（owner と repo はそのまま書く。SHA は `gh api repos/<owner>/<repo>/pulls/<番号> --jq .head.sha` で読める）。CI が無いリポジトリでは、記録と PR の head が一致していればよい。`--auto` は使えない。解消の子（default branch を取り込んでコンフリクトを解く指示書）だけは、`--squash` を `--merge` に（`gh api` なら `merge_method=squash` を `merge_method=merge` に）替える（squash だと default branch のコミットが topic の祖先にならず、親の追従が同じコンフリクトで止まる）。また、default branch の取り込み（`git merge origin/<default branch>`）と push は、別のコマンドで実行する（つなぐと hook が止める）。リポジトリが merge コミットを許さないときは、マージせず利用者に返す。
+3. CI が緑なら、`gh pr merge <番号> --squash --match-head-commit <記録した head の SHA>`（方式はリポジトリの慣習に従う）を単独のコマンドで自分で実行する。SHA はコマンド置換にせず、そのまま書く（`gh pr view <番号> --json headRefOid` で読める）。PR の指定は番号 1 つだけにする。GraphQL が使えず `gh pr merge` が失敗する環境（クラウドなど）では、代わりに `gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<記録した head の 40 文字の SHA> -f merge_method=squash` を単独のコマンドで実行する（owner と repo はそのまま書く。SHA は `gh api repos/<owner>/<repo>/pulls/<番号> --jq .head.sha` で読める）。CI が無いリポジトリでは、記録と PR の head が一致していればよい。`--auto` は使えない。解消の子（default branch を取り込んでコンフリクトを解く指示書）だけは、`--squash` を `--merge` に（`gh api` なら `merge_method=squash` を `merge_method=merge` に）替える（squash だと default branch のコミットが topic の祖先にならず、親の追従が同じコンフリクトで止まる）。また、default branch の取り込み（`git merge origin/<default branch>`）と push は、別のコマンドで実行する。リポジトリが merge コミットを許さないときは、マージせず利用者に返す。
 4. マージしたら worktree と作業ブランチを消す。
 5. 解消の子の隔離レビューでは、解消した箇所と、取り込んだ変更との組み合わせを見る。
-6. `topic-merge-guard` が止めたら、理由のとおりに直す。base が default branch と言われたら、マージしない。base を topic に直せるなら直す。直せないときは、完了を報告して止まる（default branch 向けの PR のマージは利用者がする）。default branch への `git push` も止まる。
+6. `topic-merge-guard` が止めたら、理由のとおりに直す。base が default branch の PR は hook では止まらないが、マージしない。base を topic に直せるなら直す。直せないときは、完了を報告して止まる（default branch 向けの PR のマージは利用者がする）。
 7. 完了の報告には、PR の URL と、topic にマージしたことを書く。
 
 ### 文章
@@ -133,4 +133,4 @@ PR の概要、Issue、コミット本文、ドキュメントを日本語で書
   - `## 判断の記録（全子分）`: 子 PR 本文の「判断の記録」（`gh pr view <番号> --json body`）を、指示書ごとに載せる
   - QA の間に default branch が進んで、追従が要るときは、追加の作業として書く。QA の直前の追従は済んでいる。rebase は自動でしない
   - マージのあとで topic を消してよいこと
-- 本文は `gh pr edit <番号> --body-file <ファイル>` で渡す（本文の中の語を hook がコマンドと取り違えないようにするため）。そのあと `gh pr ready <番号>` で ready にする。マージはしない（`topic-merge-guard` が止める）。PR の URL を利用者に渡す。
+- 本文は `gh pr edit <番号> --body-file <ファイル>` で渡す（本文の中の語を hook がコマンドと取り違えないようにするため）。そのあと `gh pr ready <番号>` で ready にする。マージはしない（hook は止めない）。PR の URL を利用者に渡す。

@@ -83,13 +83,15 @@ FAKE_GH_HEAD_REF=child/x
 FAKE_GH_HEAD_SHA=$sha
 export FAKE_GH_HEAD_REF FAKE_GH_HEAD_SHA
 
-# (a) base が default branch なら止める。名前で決め打ちしない
+# (a) base が default branch なら、記録や SHA の固定が無くても通す。名前で決め打ちしない
 FAKE_GH_BASE=main; export FAKE_GH_BASE
-expect_deny "(a) base=main: denied" "gh pr merge 12 --squash" "$r"
-out=$(run_hook "gh pr merge 12" "$r")
-if printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -q '利用者'; then pass "(a) deny reason sends the PR to 利用者"; else fail "(a) deny reason sends the PR to 利用者 (got: $out)"; fi
+expect_allow "(a) base=main: allowed" "gh pr merge 12 --squash" "$r"
+expect_allow "(a) base=main with --auto: allowed" "gh pr merge 12 --auto --squash" "$r"
+FAKE_GH_HEAD_REF=child/unstamped; export FAKE_GH_HEAD_REF
+expect_allow "(a) base=main, head without a stamp: allowed" "gh pr merge 12" "$r"
+FAKE_GH_HEAD_REF=child/x; export FAKE_GH_HEAD_REF
 FAKE_GH_BASE=develop; FAKE_GH_DEFAULT=develop; export FAKE_GH_BASE FAKE_GH_DEFAULT
-expect_deny "(a) default branch is develop, base=develop: denied" "gh pr merge 12" "$r"
+expect_allow "(a) default branch is develop, base=develop: allowed" "gh pr merge 12" "$r"
 FAKE_GH_BASE=main; export FAKE_GH_BASE
 expect_allow "(b) default branch is develop, base=main is not it (stamped head): allowed" "gh pr merge 12 --match-head-commit $FAKE_GH_HEAD_SHA" "$r"
 FAKE_GH_DEFAULT=main; export FAKE_GH_DEFAULT
@@ -145,20 +147,24 @@ unset FAKE_GH_LOG
 
 # 曖昧な形と抜け道は止める側に倒す
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
-expect_deny "--auto: denied" "gh pr merge 12 --auto --squash" "$r"
+expect_deny "--auto with base=topic: denied" "gh pr merge 12 --auto --squash --match-head-commit $sha" "$r"
 expect_deny "two PR arguments: denied" "gh pr merge 7 8" "$r"
 expect_deny "--body value that looks like a PR: denied" "gh pr merge 8 --body 'x 7'" "$r"
 expect_deny "gh api pulls/N/merge without sha: denied" "gh api -X PUT repos/o/r/pulls/12/merge" "$r"
 expect_deny "gh api graphql mergePullRequest: denied" "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "$r"
 FAKE_GH_BASE_13=main; export FAKE_GH_BASE_13
-expect_deny "chained: first merge is fine, second is main: denied" "gh pr merge 12 && gh pr merge 13 --squash" "$r"
+expect_deny "chained: first topic merge has no pin, second is main: denied" "gh pr merge 12 && gh pr merge 13 --squash" "$r"
+expect_allow "chained: pinned topic merge, then a main merge: allowed" "gh pr merge 12 --match-head-commit $FAKE_GH_HEAD_SHA && gh pr merge 13 --squash" "$r"
 unset FAKE_GH_BASE_13
 FAKE_GH_BASE=main; export FAKE_GH_BASE
 expect_deny "commit message that mentions gh pr merge: denied (止めすぎの側)" "git commit -m 'gh pr merge later'" "$r"
 expect_deny "chained after another command: denied" "bun run lint && gh pr merge 12" "$r"
 expect_deny "bash -c form: denied" "bash -c 'gh pr merge 12'" "$r"
-expect_deny "absolute path gh: denied" "/opt/homebrew/bin/gh pr merge 12" "$r"
-expect_deny "env prefix: denied" "GH_REPO=o/r gh pr merge 12" "$r"
+expect_allow "absolute path gh, base=main: allowed" "/opt/homebrew/bin/gh pr merge 12" "$r"
+expect_allow "env prefix, base=main: allowed" "GH_REPO=o/r gh pr merge 12" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_deny "absolute path gh, base=topic without a pin: denied" "/opt/homebrew/bin/gh pr merge 12" "$r"
+FAKE_GH_BASE=main; export FAKE_GH_BASE
 expect_deny "command substitution: denied" "out=\$(gh pr merge 12 2>&1); echo \"\$out\"" "$r"
 
 # レビューで見つかった抜け道
@@ -169,7 +175,7 @@ sha=$FAKE_GH_HEAD_SHA
 expect_allow "baseline: topic, stamped, pinned head: allowed" "gh pr merge 12 --match-head-commit $sha" "$r"
 expect_allow "--merge (resolution child): allowed" "gh pr merge 12 --merge --match-head-commit $sha" "$r"
 FAKE_GH_BASE=main; export FAKE_GH_BASE
-expect_deny "--merge with base=default branch: denied" "gh pr merge 12 --merge --match-head-commit $sha" "$r"
+expect_allow "--merge with base=default branch: allowed" "gh pr merge 12 --merge --match-head-commit $sha" "$r"
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 expect_deny "--merge with a head that differs from the stamp: denied" "gh pr merge 12 --merge --match-head-commit 1111111111111111111111111111111111111111" "$r"
 expect_allow "short SHA (7+) pinned head: allowed" "gh pr merge 12 --match-head-commit $(printf %s "$sha" | cut -c1-10)" "$r"
@@ -190,15 +196,17 @@ run_hook "gh pr merge https://github.com/other/repo/pull/12 --match-head-commit 
 if grep -q 'repo view other/repo' "$log"; then pass "PR URL: default branch is read from the URL's repo"; else fail "PR URL: default branch is read from the URL's repo (log: $(cat "$log"))"; fi
 unset FAKE_GH_LOG
 
-# jq が無いとき: merge と push を含む入力は止める。それ以外は通す
+# jq が無いとき: merge と gh api を含む入力は止める。それ以外は通す
 nojq="$tmp/nojq"
 mkdir -p "$nojq"; ln -s "$(command -v cat)" "$nojq/cat"
 out=$(bash_input "gh pr merge 12" "$r" | PATH="$nojq" /bin/sh "$hook" 2>/dev/null); code=$?
 if [ "$code" = 0 ] && printf '%s' "$out" | grep -q '"permissionDecision":"deny"'; then pass "no jq: merge denied"; else fail "no jq: merge denied (exit $code, got: $out)"; fi
 out=$(printf '%s' '{"tool_input":{"command":"ls"}}' | PATH="$nojq" /bin/sh "$hook" 2>/dev/null); code=$?
 if [ "$code" = 0 ] && [ -z "$out" ]; then pass "no jq: other commands allowed"; else fail "no jq: other commands allowed (exit $code, got: $out)"; fi
+out=$(bash_input "git push origin main" "$r" | PATH="$nojq" /bin/sh "$hook" 2>/dev/null); code=$?
+if [ "$code" = 0 ] && [ -z "$out" ]; then pass "no jq: push allowed"; else fail "no jq: push allowed (exit $code, got: $out)"; fi
 
-# default branch への git push は、記録があっても止める。topic・作業ブランチへの push は通す
+# git push は、default branch へのものも含めて止めない
 mk_pushrepo() {
   pr=$(new_repo "$1")
   git -C "$pr" branch -q -m "$2"
@@ -208,93 +216,48 @@ mk_pushrepo() {
 }
 r=$(mk_pushrepo push-main main)
 git -C "$r" checkout -qb topic/foo
-(cd "$r" && "$stamp" >/dev/null)
-expect_allow "push: plain push from a topic branch: allowed" "git push" "$r"
-expect_allow "push: origin <topic> from a topic branch: allowed" "git push -u origin topic/foo" "$r"
-expect_allow "push: HEAD:<work branch>: allowed" "git push origin HEAD:refs/heads/claude/work" "$r"
-expect_deny "push: origin main: denied" "git push origin main" "$r"
-expect_deny "push: HEAD:main: denied" "git push origin HEAD:main" "$r"
-expect_deny "push: HEAD:refs/heads/main: denied" "git push origin HEAD:refs/heads/main" "$r"
-expect_deny "push: topic:main: denied" "git push origin topic/foo:main" "$r"
-expect_deny "push: +main (force): denied" "git push --force origin +main" "$r"
-expect_deny "push: delete main: denied" "git push origin :main" "$r"
-expect_deny "push: --all: denied" "git push --all origin" "$r"
-expect_deny "push: wildcard refspec: denied" "git push origin refs/heads/*:refs/heads/*" "$r"
-expect_deny "push: git -C <dir> push origin main from elsewhere: denied" "git -C $r push origin main" "$tmp"
-expect_deny "push: chained: denied" "bun run lint && git push origin main" "$r"
-expect_deny "push: checkout the default branch, merge, then plain push: denied" "git checkout main && git merge topic/foo && git push" "$r"
-git -C "$r" checkout -q main
-expect_deny "push: plain push from the default branch (stamped): denied" "git push" "$r"
-expect_deny "push: origin HEAD from the default branch: denied" "git push origin HEAD" "$r"
-git -C "$r" checkout -q topic/foo
-git -C "$r" config branch.topic/foo.merge refs/heads/main
-expect_deny "push: plain push whose upstream is the default branch: denied" "git push" "$r"
-
-r=$(mk_pushrepo push-develop develop)
-git -C "$r" checkout -qb topic/foo
-expect_allow "push: default branch is develop, push main (not it): allowed" "git push origin main" "$r"
-expect_deny "push: default branch is develop, push develop: denied" "git push origin HEAD:develop" "$r"
-
-r=$(new_repo push-unknown)
-git -C "$r" checkout -qb topic/foo
-out=$(FAKE_GH_FAIL=1 run_hook "git push origin topic/foo" "$r"); code=$?
-if [ "$code" = 0 ] && denied "$out"; then pass "push: default branch unreadable: denied"; else fail "push: default branch unreadable: denied (exit $code, got: $out)"; fi
-expect_allow "push: default branch from gh when origin/HEAD is unset: allowed" "git push origin topic/foo" "$r"
-
-# 2 回目のレビューで見つかった抜け道
-r=$(mk_pushrepo push-main2 main)
-git -C "$r" checkout -qb topic/foo
-for c in "git checkout main && git merge topic/foo && git push origin HEAD" "git switch main && git push -u origin HEAD" "git checkout main && git push origin @" \
-  "git push origin HEAD:heads/main" "git push origin :" "git push origin topic/foo:" "git -c push.default=matching push" "git subtree push --prefix d origin main" \
-  "git push origin @:main"; do
-  expect_deny "push loophole: $c" "$c" "$r"
+for c in "git push" "git push -u origin topic/foo" "git push origin main" "git push origin HEAD:main" "git push --force origin +main" "git push --all origin" \
+  "git checkout main && git merge topic/foo && git push" "git subtree push --prefix d origin main" "git -c push.default=matching push"; do
+  expect_allow "push: $c: allowed" "$c" "$r"
 done
-expect_allow "push: plain push from a topic branch is still allowed" "git push" "$r"
+log="$tmp/ghpush.log"; : > "$log"; FAKE_GH_LOG=$log; export FAKE_GH_LOG
+expect_allow "push: unreadable default branch does not matter: allowed" "git push origin topic/foo" "$tmp"
+if [ ! -s "$log" ]; then pass "push: gh is not called for a push"; else fail "push: gh is not called for a push (log: $(cat "$log"))"; fi
+unset FAKE_GH_LOG
 sha=$(head_of "$r"); FAKE_GH_BASE=topic/foo; FAKE_GH_HEAD_REF=child/x; FAKE_GH_HEAD_SHA=$sha; export FAKE_GH_BASE FAKE_GH_HEAD_REF FAKE_GH_HEAD_SHA
 git -C "$r" checkout -q child/x 2>/dev/null || git -C "$r" checkout -qb child/x
 (cd "$r" && "$stamp" >/dev/null)
 expect_deny "merge: base edit chained with & : denied" "gh pr edit 12 --base main & gh pr merge 12 --match-head-commit $sha" "$r"
-expect_deny "merge: --auto=true: denied" "gh pr merge 12 --auto=true --match-head-commit $sha" "$r"
+expect_deny "merge: --auto=true with base=topic: denied" "gh pr merge 12 --auto=true --match-head-commit $sha" "$r"
 expect_allow "merge: --disable-auto alone: allowed" "gh pr merge 12 --disable-auto" "$r"
 expect_allow "merge: redirect 2>&1 still allowed" "gh pr merge 12 --match-head-commit $sha 2>&1" "$r"
-expect_deny "gh api PATCH git/refs/heads/main: denied" "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc" "$r"
-expect_deny "gh api PUT contents on a branch: denied" "gh api -X PUT repos/o/r/contents/README.md -f branch=main -f message=m" "$r"
-expect_deny "gh api graphql updateRef: denied" "gh api graphql -f query='mutation { updateRef(input: {}) { clientMutationId } }'" "$r"
+# gh api でブランチに直接書く形は止めない。ブランチどうしをマージする形は止める（base が topic かもしれない）
+expect_allow "gh api PATCH git/refs/heads/main: allowed" "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc" "$r"
+expect_allow "gh api PUT contents on a branch: allowed" "gh api -X PUT repos/o/r/contents/README.md -f branch=main -f message=m" "$r"
+expect_allow "gh api graphql updateRef: allowed" "gh api graphql -f query='mutation { updateRef(input: {}) { clientMutationId } }'" "$r"
 expect_allow "gh api GET of contents: allowed" "gh api repos/o/r/contents/README.md" "$r"
+expect_deny "gh api POST merges (branch into branch): denied" "gh api -X POST repos/o/r/merges -f base=topic/foo -f head=child/x" "$r"
+expect_deny "gh api graphql mergeBranch: denied" "gh api graphql -f query='mutation { mergeBranch(input: {}) { clientMutationId } }'" "$r"
 
 # 3 回目のレビューで見つかった抜け道
 FAKE_GH_BASE=main; export FAKE_GH_BASE
-expect_deny "gh pr -R <repo> merge (base=default): denied" "gh pr -R o/r merge 12 --match-head-commit $sha" "$r"
-expect_deny "gh pr --repo=<repo> merge (base=default): denied" "gh pr --repo=o/r merge 12 --match-head-commit $sha" "$r"
-expect_deny "gh -R <repo> pr merge (base=default): denied" "gh -R o/r pr merge 12 --match-head-commit $sha" "$r"
+expect_allow "gh pr -R <repo> merge (base=default): allowed" "gh pr -R o/r merge 12" "$r"
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_deny "gh pr -R <repo> merge (base=topic, no pin): denied" "gh pr -R o/r merge 12" "$r"
+expect_deny "gh pr --repo=<repo> merge (base=topic, no pin): denied" "gh pr --repo=o/r merge 12" "$r"
+expect_deny "gh -R <repo> pr merge (base=topic, no pin): denied" "gh -R o/r pr merge 12" "$r"
 log="$tmp/gh3.log"; : > "$log"; FAKE_GH_LOG=$log; export FAKE_GH_LOG
 run_hook "gh pr -R o/r merge 12 --match-head-commit $sha" "$r" >/dev/null
 if grep -q 'pr view 12 -R o/r' "$log"; then pass "gh pr -R <repo> merge: repo is passed to gh pr view"; else fail "gh pr -R <repo> merge: repo is passed to gh pr view (log: $(cat "$log"))"; fi
 unset FAKE_GH_LOG
 expect_deny "multi-line GraphQL mergePullRequest: denied" "gh api graphql -f query='
 mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "$r"
-expect_deny "multi-line GraphQL updateRef: denied" "gh api graphql -f query='
-mutation { updateRef(input: {}) { clientMutationId } }'" "$r"
-expect_deny "heredoc GraphQL updateRef: denied" "gh api graphql --input - <<EOF
-{\"query\":\"mutation{updateRef(input:{}){clientMutationId}}\"}
+expect_deny "heredoc GraphQL mergePullRequest: denied" "gh api graphql --input - <<EOF
+{\"query\":\"mutation{mergePullRequest(input:{}){clientMutationId}}\"}
 EOF" "$r"
-expect_deny "-fquery=... updateRef: denied" "gh api graphql -fquery='mutation { updateRef(input:{}) { clientMutationId } }'" "$r"
-expect_deny "-XPATCH git/refs: denied" "gh api -XPATCH repos/o/r/git/refs/heads/main -f sha=abc" "$r"
+expect_deny "-fquery=... mergePullRequest: denied" "gh api graphql -fquery='mutation { mergePullRequest(input:{}) { clientMutationId } }'" "$r"
 out=$(bash_input "gh api graphql -f query=updateRef" "$r" | PATH="$nojq" /bin/sh "$hook" 2>/dev/null); code=$?
 if [ "$code" = 0 ] && printf '%s' "$out" | grep -q '"permissionDecision":"deny"'; then pass "no jq: gh api denied"; else fail "no jq: gh api denied (exit $code, got: $out)"; fi
-
-r=$(mk_pushrepo push-config main)
-git -C "$r" checkout -qb topic/foo
-git -C "$r" config push.default matching
-expect_deny "push: push.default=matching in config: denied" "git push" "$r"
-git -C "$r" config --unset push.default
-git -C "$r" config remote.origin.push HEAD:refs/heads/main
-expect_deny "push: remote.origin.push targets the default branch: denied" "git push" "$r"
-git -C "$r" config --unset remote.origin.push
-expect_deny "push: checkout - then push HEAD: denied" "git checkout - && git push origin HEAD" "$r"
-expect_deny "push: switch - then push HEAD: denied" "git switch - && git push origin HEAD" "$r"
-expect_allow "push: unrelated config does not stop a topic push: allowed" "git push" "$r"
 
 # 4 回目のレビューで見つかった抜け道
 hooks_json="$root/plugins/bigdaddy/hooks/hooks.json"
@@ -303,51 +266,40 @@ for t in Bash Monitor mcp__terminal__run_in_terminal; do
   if jq -e --arg t "$t" '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(test("topic-merge-guard"))] | length >= 1' "$hooks_json" >/dev/null 2>&1; then pass "hooks.json matcher covers $t"; else fail "hooks.json matcher covers $t"; fi
 done
 if jq -e --arg t mcp__github__merge_pull_request '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(test("topic-merge-guard"))] | length >= 1' "$hooks_json" >/dev/null 2>&1; then pass "hooks.json matcher covers a merge MCP tool"; else fail "hooks.json matcher covers a merge MCP tool"; fi
+if jq -e --arg t mcp__github__push_files '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(test("topic-merge-guard"))] | length == 0' "$hooks_json" >/dev/null 2>&1; then pass "hooks.json no longer runs topic-merge-guard for direct-write MCP tools"; else fail "hooks.json no longer runs topic-merge-guard for direct-write MCP tools"; fi
 for ev in SessionStart PreToolUse PostToolUse Stop; do
   if jq -e --arg e "$ev" '.hooks[$e] | length >= 1' "$hooks_json" >/dev/null 2>&1; then pass "hooks.json keeps the $ev hooks"; else fail "hooks.json keeps the $ev hooks"; fi
 done
 
-r=$(mk_pushrepo push-abbrev main)
-git -C "$r" checkout -qb topic/foo
-expect_deny "push: --al (abbreviated --all): denied" "git push --al origin" "$r"
-expect_deny "push: --mirr (abbreviated --mirror): denied" "git push --mirr origin" "$r"
-expect_deny "push: --bran (abbreviated --branches): denied" "git push --bran origin" "$r"
-expect_deny "push: -c remote.origin.push=...:main: denied" "git -c remote.origin.push=refs/heads/topic/foo:refs/heads/main push origin" "$r"
-expect_allow "push: -c remote.origin.push to a topic: allowed" "git -c remote.origin.push=refs/heads/topic/foo:refs/heads/topic/foo push origin" "$r"
+# Bash 以外の、command を持つツール
+r=$(new_repo term)
+(cd "$r" && "$stamp" >/dev/null)
+sha=$(head_of "$r"); FAKE_GH_BASE=topic/foo; FAKE_GH_HEAD_REF=child/x; FAKE_GH_HEAD_SHA=$sha; export FAKE_GH_BASE FAKE_GH_HEAD_REF FAKE_GH_HEAD_SHA
 mcp_cmd_input() { jq -n --arg t "$1" --arg c "$2" --arg d "$3" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {command: $c}, cwd: $d}'; }
 for tool in mcp__terminal__run_in_terminal Monitor; do
-  out=$(mcp_cmd_input "$tool" "git push origin HEAD:main" "$r" | PATH="$fakebin:$PATH" "$hook"); code=$?
-  if [ "$code" = 0 ] && denied "$out"; then pass "$tool: push to the default branch: denied"; else fail "$tool: push to the default branch: denied (exit $code, got: $out)"; fi
+  out=$(mcp_cmd_input "$tool" "gh pr merge 12" "$r" | PATH="$fakebin:$PATH" "$hook"); code=$?
+  if [ "$code" = 0 ] && denied "$out"; then pass "$tool: topic merge without a pin: denied"; else fail "$tool: topic merge without a pin: denied (exit $code, got: $out)"; fi
   out=$(mcp_cmd_input "$tool" "git status" "$r" | PATH="$fakebin:$PATH" "$hook"); code=$?
   if [ "$code" = 0 ] && [ -z "$out" ]; then pass "$tool: unrelated command: allowed"; else fail "$tool: unrelated command: allowed (exit $code, got: $out)"; fi
 done
-
-# 5 回目のレビューで見つかった抜け道
-r=$(mk_pushrepo push-gitdir main)
-git -C "$r" checkout -qb topic/foo
-git -C "$r" worktree add -q -b feat/y "$tmp/gitdir-wt" topic/foo 2>/dev/null
-git -C "$r" checkout -q main
-expect_deny "push: --git-dir=<main repo> from a topic worktree: denied" "git --git-dir=$r/.git push origin HEAD" "$tmp/gitdir-wt"
-expect_deny "push: --git-dir <main repo> --work-tree: denied" "git --git-dir $r/.git --work-tree $r push" "$tmp/gitdir-wt"
-expect_deny "push: GIT_DIR=<main repo> git push: denied" "GIT_DIR=$r/.git git push" "$tmp/gitdir-wt"
-expect_allow "push: topic worktree plain push: allowed" "git push" "$tmp/gitdir-wt"
+mkdir -p "$tmp/nostamp"
 term_input() { jq -n --arg c "$1" --arg d "$2" --arg td "$3" --arg tab "$4" '{hook_event_name: "PreToolUse", tool_name: "mcp__terminal__run_in_terminal", tool_input: ({command: $c} + (if $td != "" then {cwd: $td} else {} end) + (if $tab != "" then {tab_id: $tab} else {} end)), cwd: $d}'; }
-out=$(term_input "git push" "$tmp/gitdir-wt" "$r" "" | PATH="$fakebin:$PATH" "$hook"); code=$?
-if [ "$code" = 0 ] && denied "$out"; then pass "terminal tool: tool_input.cwd on the default branch: denied"; else fail "terminal tool: tool_input.cwd on the default branch: denied (exit $code, got: $out)"; fi
-out=$(term_input "git push" "$r" "$tmp/gitdir-wt" "" | PATH="$fakebin:$PATH" "$hook"); code=$?
-if [ "$code" = 0 ] && [ -z "$out" ]; then pass "terminal tool: tool_input.cwd on a topic worktree: allowed"; else fail "terminal tool: tool_input.cwd on a topic worktree: allowed (exit $code, got: $out)"; fi
-out=$(term_input "git push" "$tmp/gitdir-wt" "" "tab1" | PATH="$fakebin:$PATH" "$hook"); code=$?
-if [ "$code" = 0 ] && denied "$out"; then pass "terminal tool: push in an existing tab (tab_id): denied"; else fail "terminal tool: push in an existing tab (tab_id): denied (exit $code, got: $out)"; fi
-out=$(term_input "git status" "$tmp/gitdir-wt" "" "tab1" | PATH="$fakebin:$PATH" "$hook"); code=$?
-if [ "$code" = 0 ] && [ -z "$out" ]; then pass "terminal tool: unrelated command in a tab: allowed"; else fail "terminal tool: unrelated command in a tab: allowed (exit $code, got: $out)"; fi
+out=$(term_input "gh pr merge 12 --match-head-commit $sha" "$r" "$tmp/nostamp" "" | PATH="$fakebin:$PATH" "$hook"); code=$?
+if [ "$code" = 0 ] && denied "$out"; then pass "terminal tool: tool_input.cwd without the stamp: denied"; else fail "terminal tool: tool_input.cwd without the stamp: denied (exit $code, got: $out)"; fi
+out=$(term_input "gh pr merge 12 --match-head-commit $sha" "$tmp/nostamp" "$r" "" | PATH="$fakebin:$PATH" "$hook"); code=$?
+if [ "$code" = 0 ] && [ -z "$out" ]; then pass "terminal tool: tool_input.cwd at the stamped repo: allowed"; else fail "terminal tool: tool_input.cwd at the stamped repo: allowed (exit $code, got: $out)"; fi
+out=$(term_input "gh pr merge 12 --match-head-commit $sha" "$r" "" "tab1" | PATH="$fakebin:$PATH" "$hook"); code=$?
+if [ "$code" = 0 ] && denied "$out"; then pass "terminal tool: merge in an existing tab (tab_id): denied"; else fail "terminal tool: merge in an existing tab (tab_id): denied (exit $code, got: $out)"; fi
+out=$(term_input "git push origin HEAD:main" "$r" "" "tab1" | PATH="$fakebin:$PATH" "$hook"); code=$?
+if [ "$code" = 0 ] && [ -z "$out" ]; then pass "terminal tool: push in a tab: allowed"; else fail "terminal tool: push in a tab: allowed (exit $code, got: $out)"; fi
 
 # ブランチに直接書く MCP ツール
 mcp_cwd_input() { jq -n --arg t "$1" --argjson i "$2" --arg d "$3" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i, cwd: $d}'; }
 r=$(mk_pushrepo mcp-write main)
 out=$(mcp_cwd_input mcp__github__push_files '{"branch":"main","files":[]}' "$r" | "$hook"); code=$?
-if [ "$code" = 0 ] && denied "$out"; then pass "mcp: push_files to the default branch: denied"; else fail "mcp: push_files to the default branch: denied (exit $code, got: $out)"; fi
+if [ "$code" = 0 ] && [ -z "$out" ]; then pass "mcp: push_files to the default branch: allowed"; else fail "mcp: push_files to the default branch: allowed (exit $code, got: $out)"; fi
 out=$(mcp_cwd_input mcp__github__create_or_update_file '{"path":"a"}' "$r" | "$hook"); code=$?
-if [ "$code" = 0 ] && denied "$out"; then pass "mcp: create_or_update_file without a branch: denied"; else fail "mcp: create_or_update_file without a branch: denied (exit $code, got: $out)"; fi
+if [ "$code" = 0 ] && [ -z "$out" ]; then pass "mcp: create_or_update_file without a branch: allowed"; else fail "mcp: create_or_update_file without a branch: allowed (exit $code, got: $out)"; fi
 out=$(mcp_cwd_input mcp__github__create_or_update_file '{"path":"a","branch":"topic/foo"}' "$r" | "$hook"); code=$?
 if [ "$code" = 0 ] && [ -z "$out" ]; then pass "mcp: create_or_update_file to a topic branch: allowed"; else fail "mcp: create_or_update_file to a topic branch: allowed (exit $code, got: $out)"; fi
 out=$(mcp_cwd_input mcp__github__merge_pull_request '{"enabled":false}' "$r" | "$hook"); code=$?
@@ -378,20 +330,36 @@ expect_deny "cloud: gh api auto_merge: denied" "gh api -X PUT repos/o/r/pulls/12
 FAKE_GH_HEAD_REF=child/unstamped; export FAKE_GH_HEAD_REF
 expect_deny "cloud: gh api merge of an unstamped head: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
 FAKE_GH_HEAD_REF=child/x; FAKE_GH_BASE=main; export FAKE_GH_HEAD_REF FAKE_GH_BASE
-expect_deny "cloud: gh api merge with base=default branch: denied" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+expect_allow "cloud: gh api merge with base=default branch: allowed" "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"
+expect_allow "cloud: gh api merge with base=default branch, no sha, commit_title: allowed" "gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=squash -f commit_title=x" "$r"
+FAKE_GH_BASE_13=topic/foo; FAKE_GH_HEAD_REF=child/unstamped; export FAKE_GH_BASE_13 FAKE_GH_HEAD_REF
+expect_deny "cloud: empty -q value, then a topic PR path, then a main PR as -p value: denied" "gh api -X PUT -q '' repos/o/r/pulls/13/merge -p repos/o/r/pulls/12/merge" "$r"
+expect_deny "cloud: empty --jq value, then a topic PR path, then --cache value: denied" "gh api -X PUT --jq '' repos/o/r/pulls/13/merge --cache repos/o/r/pulls/12/merge" "$r"
+expect_deny "cloud: backtick body with a comment hides the topic PR: denied" "gh api -X PUT \`-X # -X PUT repos/o/r/pulls/12/merge; cd\`repos/o/r/pulls/13/merge" "$r"
+expect_deny "cloud: \$(...) hides the topic PR: denied" "gh api -X PUT \$(echo repos/o/r/pulls/12/merge; cd /)" "$r"
+expect_deny "cloud: escaped backslash before a newline hides the topic PR: denied" "echo a\\\\
+gh api -X PUT repos/o/r/pulls/13/merge" "$r"
+expect_deny "cloud: \$\$' read as a plain quote: denied" "echo \$\$'\\' ; gh api -X PUT repos/o/r/pulls/13/merge #'" "$r"
+expect_allow "reading .mergeable with \$(...): allowed" "gh api repos/\$(gh repo view --json nameWithOwner -q .nameWithOwner)/pulls/12 --jq .mergeable" "$r"
+unset FAKE_GH_BASE_13
+FAKE_GH_HEAD_REF=child/x; export FAKE_GH_HEAD_REF
+expect_deny "cloud: gh api merge with base=default branch and -q: denied (止めすぎの側)" "gh api -X PUT repos/o/r/pulls/12/merge -q .merged" "$r"
+expect_deny "cloud: gh api merge with --hostname, base=default branch: denied" "gh api -X PUT repos/o/r/pulls/12/merge --hostname=ghe.example" "$r"
+expect_deny "cloud: gh api merge with --hostname value, base=default branch: denied" "gh api --hostname ghe.example -X PUT repos/o/r/pulls/12/merge" "$r"
+expect_deny "cloud: gh api merge with base=default branch chained after another command: denied" "gh api -X PATCH repos/o/r/pulls/12 -f base=topic/foo && gh api -X PUT repos/o/r/pulls/12/merge" "$r"
 out=$(FAKE_GH_DEFAULT_FAIL=1 run_hook "gh api -X PUT repos/o/r/pulls/12/merge -f sha=$sha" "$r"); code=$?
 if [ "$code" = 0 ] && denied "$out"; then pass "cloud: default branch unreadable: denied"; else fail "cloud: default branch unreadable: denied (exit $code, got: $out)"; fi
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 expect_allow "cloud: gh pr merge reads the PR through REST: allowed" "gh pr merge 12 --match-head-commit $sha" "$r"
 expect_allow "cloud: gh pr merge without a PR number finds it through REST: allowed" "gh pr merge --match-head-commit $sha" "$r"
 FAKE_GH_BASE=main; export FAKE_GH_BASE
-expect_deny "cloud: gh pr merge with base=default branch through REST: denied" "gh pr merge 12 --match-head-commit $sha" "$r"
+expect_allow "cloud: gh pr merge with base=default branch through REST: allowed" "gh pr merge 12" "$r"
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 r2=$(new_repo cloud-noorigin)
 expect_deny "cloud: no origin to name the repo: denied" "gh pr merge 12 --match-head-commit $sha" "$r2"
 git -C "$r" checkout -qb topic/foo
 expect_allow "cloud: push to a topic with the default branch read through REST: allowed" "git push origin topic/foo" "$r"
-expect_deny "cloud: push to main with the default branch read through REST: denied" "git push origin HEAD:main" "$r"
+expect_allow "cloud: push to main: allowed" "git push origin HEAD:main" "$r"
 git -C "$r" checkout -q child/x
 unset FAKE_GH_GRAPHQL_FAIL
 
@@ -406,21 +374,19 @@ expect_deny "reader: grep output into xargs: denied" "grep -l x f | xargs gh pr 
 expect_deny "reader: rg --pre runs a command: denied" "rg --pre 'gh pr merge 12' x" "$r"
 expect_deny "quotes: edit then merge inside bash -c: denied" "bash -c 'gh pr edit 12 --base main; gh pr merge 12 --match-head-commit $sha'" "$r"
 # レビューで見つかった抜け道: コメントの ' や $'...' で引用符が閉じないまま、後ろの行が grep・echo の行に入る
-FAKE_GH_BASE=main; export FAKE_GH_BASE
-expect_deny "comment: apostrophe in a comment after echo, then push main: denied" "echo done # it's ok
-git push origin main" "$r"
-expect_deny "comment: apostrophe in a comment after rg, then push HEAD:main: denied" "rg -n foo docs # won't match
-git push origin HEAD:main" "$r"
-expect_deny "comment: apostrophe in a comment after echo, then merge base=main: denied" "echo merging # it's reviewed
-gh pr merge 5 --match-head-commit $sha" "$r"
-expect_deny "comment: apostrophe after printf, then gh api merge base=main: denied" "printf 'x\n' # don't wait
-gh api -X PUT repos/o/r/pulls/5/merge -f sha=$sha" "$r"
-expect_deny "ansi-c quote: echo \$'it\\'s', then push main: denied" "echo \$'it\\'s'; git push origin main" "$r"
+FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
+expect_deny "comment: apostrophe in a comment after echo, then an unpinned topic merge: denied" "echo done # it's ok
+gh pr merge 5" "$r"
+expect_deny "comment: apostrophe in a comment after rg, then an unpinned topic merge: denied" "rg -n foo docs # won't match
+gh pr merge 5" "$r"
+expect_deny "comment: apostrophe after printf, then gh api topic merge without sha: denied" "printf 'x\n' # don't wait
+gh api -X PUT repos/o/r/pulls/5/merge" "$r"
+expect_deny "ansi-c quote: echo \$'it\\'s', then an unpinned topic merge: denied" "echo \$'it\\'s'; gh pr merge 5" "$r"
 expect_deny "unclosed quote turns off the grep exemption: denied" "echo 'x
-git push origin main" "$r"
+gh pr merge 5" "$r"
 expect_deny "two gh api on one line: denied" "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash -f commit_title='x gh api -X PUT repos/o/r/pulls/13/merge -f sha=$sha'" "$r"
 expect_deny "echo into a script, then run it: denied" "echo 'gh pr merge 5' > m.sh && ./m.sh" "$r"
-expect_deny "echo piped into ssh: denied" "echo 'git push origin main' | ssh localhost" "$r"
+expect_deny "echo piped into ssh: denied" "echo 'gh pr merge 5' | ssh localhost" "$r"
 expect_allow "comment: a commented-out merge is not a merge: allowed" "git status # then gh pr merge 5" "$r"
 FAKE_GH_BASE=topic/foo; export FAKE_GH_BASE
 expect_deny "two sha fields on a gh api merge: denied" "gh api -X PUT repos/o/r/pulls/13/merge -f sha=1111111111111111111111111111111111111111 -f sha=$sha" "$r"
