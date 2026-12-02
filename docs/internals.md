@@ -98,7 +98,7 @@ The reviewer is a fresh agent, separate from the implementer. It does not receiv
 
 From the second round on, the child does not fix blocking findings and sends them to the parent. The parent sorts them into "Fix", "Do not fix" and "Separate PR". The child fixes only those marked "Fix" and submits the next round. If findings appear twice in a row around the same area, the parent decides whether to move that part to a separate PR.
 
-When blocking reaches 0, `review-stamp.sh` writes the SHA of that head, per branch name, as one line to `$(git rev-parse --git-common-dir)/bigdaddy/review-stamps/<branch>`. The location is the shared git directory, not each worktree, because a branch name is unique across the whole repository.
+When blocking reaches 0, `review-stamp.sh` writes the SHA of that head, per branch name, as one line to `$(git rev-parse --git-common-dir)/bigdaddy/review-stamps/<branch>`. The location is the shared git directory, not each worktree, because a branch name is unique across the whole repository. Run after the push, it also sets the commit status `bigdaddy/isolated-review` (success) on that head through `gh api`, when the branch on origin points to it. The file lives only in the container, so the status keeps the record for a session that takes over the PR.
 
 ## Hook decisions
 
@@ -209,7 +209,7 @@ The pairs of model and effort are fixed to three.
 |---|---|---|
 | Brief | Prompt of `start_session` | Parent |
 | Topic state | JSON in the final PR body | Parent only |
-| Head that passed isolated review | `<git-common-dir>/bigdaddy/review-stamps/<branch>` | Child (`review-stamp.sh`) |
+| Head that passed isolated review | `<git-common-dir>/bigdaddy/review-stamps/<branch>`, and the commit status `bigdaddy/isolated-review` after the push | Child (`review-stamp.sh`) |
 | Decision record | The "判断の記録" section of the PR body | Child and parent |
 | Default proxy answers | `~/.claude/bigdaddy/proxy-answers.md`, or `references/proxy-answers.md` if it does not exist | User |
 | Model table | `~/.claude/rules/pstack-models.md` | The user copies it with `cp` |

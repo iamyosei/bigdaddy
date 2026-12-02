@@ -2,7 +2,7 @@
 # PreToolUse hook（Bash と、マージする MCP ツール）。agent が default branch に変更を入れる経路と、topic branch に未レビューの head を入れる経路を止める。
 # - default branch に向く git push を止める。refspec の先が default branch のもの、または default branch にいる状態からの push。
 #   review-push-guard.sh と違い、default branch へは review-stamp の記録があっても止める。
-# - gh pr merge は、base が default branch なら止める（--auto 付きも含む）。base がそれ以外（topic branch）なら、PR の head SHA が review-stamp.sh の記録と一致するときだけ通す。
+# - gh pr merge は、base が default branch なら止める（--auto 付きも含む）。base がそれ以外（topic branch）なら、PR の head SHA が review-stamp.sh の記録（手元のファイルか、head のコミットの status bigdaddy/isolated-review）と一致するときだけ通す。
 # - gh api -X PUT repos/<owner>/<repo>/pulls/<番号>/merge -f sha=<SHA> は、gh pr merge と同じ条件で通す（GraphQL が使えない環境の経路）。
 #   ほかの gh api の /merge・mergePullRequest・自動マージと、マージする MCP ツールの呼び出しを止める。
 # default branch は名前で決め打ちせず、リポジトリから求める（git push は origin/HEAD、git ls-remote、gh の順。gh は gh repo view、だめなら gh api repos/<owner>/<repo>）。
@@ -211,6 +211,20 @@ default_of() {
   printf '%s' "$dv"
 }
 
+# head のコミットに、review-stamp.sh が付ける status（context が bigdaddy/isolated-review）の最新が success で付いているかを見る。
+# $1 は owner/repo（空なら origin から）、$2 は場所、$3 は head の SHA（40 文字）
+# Why: 手元の記録はコンテナの中にしか無く、別のセッションに引き継ぐと消える。status は GitHub に残るので、引き継いだ先でも読める。
+#      status を付けられるのは書き込み権限を持つ者で、agent と同じ。守る相手は agent の勘違いなので、それで足りる。
+status_reviewed() {
+  srp=$1 sd=$2 ssha=$3
+  printf '%s\n' "$ssha" | grep -Eq '^[0-9a-f]{40}$' || return 1
+  [ -n "$srp" ] || srp=$(origin_repo "$sd") || return 1
+  # 一覧は新しい順。同じ context の最新だけを見る（後から failure を付ければ取り消せる）
+  sst=$(gh api "repos/$srp/commits/$ssha/statuses?per_page=100" 2>/dev/null \
+    | jq -r '[.[] | select(.context == "bigdaddy/isolated-review")][0].state // ""' 2>/dev/null) || return 1
+  [ "$sst" = success ]
+}
+
 # base が default branch でなく、head がレビュー済みの記録と一致し、マージする head が固定されているかを見る。
 # $1 は pr_info の出力、$2 は owner/repo、$3 は場所、$4 は固定した SHA、$5 は cli（gh pr merge）か api（gh api の merge）
 check_reviewed() {
@@ -234,8 +248,8 @@ check_reviewed() {
   stamp="$common/bigdaddy/review-stamps/$head_ref"
   reviewed=""
   [ -n "$common" ] && [ -f "$stamp" ] && reviewed=$(head -n1 "$stamp")
-  if [ "$reviewed" != "$head_sha" ]; then
-    add "PR の head $head_ref @ $head_sha は、隔離レビューの記録（${reviewed:-なし}）と一致しない。差分全体を fresh な隔離レビュアーで再レビューし、blocking が 0 件になったら review-stamp.sh で記録し、push してから merge する。"
+  if [ "$reviewed" != "$head_sha" ] && ! status_reviewed "$crepo" "$cdir" "$head_sha"; then
+    add "PR の head $head_ref @ $head_sha は、隔離レビューの記録（手元の記録は ${reviewed:-なし}。head のコミットに status bigdaddy/isolated-review も無い）と一致しない。差分全体を fresh な隔離レビュアーで再レビューし、blocking が 0 件になったら review-stamp.sh で記録し、push してから review-stamp.sh をもう一度実行し、merge する。"
     return 0
   fi
   # 確かめてからマージするまでの間に head が動いても、GitHub 側で止まるようにする

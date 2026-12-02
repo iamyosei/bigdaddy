@@ -55,6 +55,7 @@ repo のレビュー手順（`adversarial-review` などの skill、CLAUDE.md）
 
 - blocking が 0 件になったら、`"${CLAUDE_PLUGIN_ROOT}/skills/review-triage-loop/scripts/review-stamp.sh"` を実行して、レビューした head を記録する。
   シェルで `CLAUDE_PLUGIN_ROOT` が空なら（Cursor、claude.ai から同期した環境）、SessionStart の文脈にある「bigdaddy の場所」に置き換える。
+  push の後にもう一度実行すると、GitHub のコミットに status `bigdaddy/isolated-review` が付く。記録はコンテナの中にしか無いので、別のセッションに引き継いでも topic へマージできるよう、push の後の実行を省かない。
 - blocking の数から除くもの。2 回目以降の blocking のうち、親が「直さない」「別 PR」と返し、親が「判断の記録」に書いたものは、0 件の数に入れない。除いたものが残ったままでも、ほかの blocking が 0 件なら記録してよい。
 - 記録の後に振る舞いを変えるコミットを足したら、push の前に、記録した head からの差分を fresh なレビュアーで再レビューする。この再レビューは 2 回目以降に当たるので、上の「回ごとの範囲」のとおり直した差分だけを見る。blocking が 0 件になったら記録し直す。UI の変更なら、スクリーンショットも撮り直す。「軽い変更」は省く理由にならない。
 - 記録し直す head は、いまの head。topic へのマージは、2 回目以降の再レビューを経た後も、記録した head と一致するものだけに限る。
