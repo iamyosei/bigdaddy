@@ -53,18 +53,24 @@ case "$ou" in *github.com[:/]*|/*|file://*) ;; *) skip ;; esac
 repo=$(printf '%s\n' "$ou" | sed -E -e 's#/+$##' -e 's#\.git$##' -e 's#^.*[:/]([^/:]+)/([^/]+)$#\1/\2#')
 printf '%s\n' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || skip
 
-# 認証の入力待ちや止まったネットワークで待ち続けないよう、入力を求めず 10 秒で切る。timeout が無い環境（macOS など）では確かめない
+if ! command -v gh >/dev/null 2>&1; then
+  echo "review-stamp: gh が無いので、コミットに記録（status）を付けなかった。手元の記録は残っている" >&2
+  skip
+fi
+
+# origin のブランチの先頭を読む。認証の入力待ちや止まったネットワークで待ち続けないよう、git は入力を求めず 10 秒で切る。
+# timeout が無い環境（macOS など）では、入力を求めない gh api で読む。
 if command -v timeout >/dev/null 2>&1; then
   remote_tip=$(GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote origin "refs/heads/$branch" 2>/dev/null | awk 'NR == 1 { print $1 }') || remote_tip=""
 else
-  remote_tip=""
+  remote_tip=$(gh api "repos/$repo/branches/$branch" --jq .commit.sha 2>/dev/null) || remote_tip=""
 fi
-if [ "$remote_tip" != "$sha" ]; then
-  echo "review-stamp: origin の $branch がこの head だと確かめられない。push の後に review-stamp.sh --publish を実行すると、コミットにも記録（status）が付く"
+if [ -z "$remote_tip" ]; then
+  echo "review-stamp: origin の $branch の先頭を読めなかった（まだ push していない、または通信できない）。push の後に review-stamp.sh --publish を実行すると、コミットにも記録（status）が付く。手元の記録は残っている"
   skip
 fi
-if ! command -v gh >/dev/null 2>&1; then
-  echo "review-stamp: gh が無いので、コミットに記録（status）を付けなかった" >&2
+if [ "$remote_tip" != "$sha" ]; then
+  echo "review-stamp: origin の $branch の先頭（$remote_tip）がこの head ではない。push の後に review-stamp.sh --publish を実行すると、コミットにも記録（status）が付く"
   skip
 fi
 if gh api -X POST "repos/$repo/statuses/$sha" -f state=success -f context=bigdaddy/isolated-review \

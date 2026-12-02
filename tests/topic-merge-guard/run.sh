@@ -36,6 +36,10 @@ case "$1 $2" in
     [ -n "${FAKE_GH_STATUSES:-}" ] || exit 1
     [ "$2" = "repos/${FAKE_GH_STATUS_REPO:-o/h}/commits/$FAKE_GH_HEAD_SHA/status" ] || exit 1
     printf '{"statuses":%s}\n' "$FAKE_GH_STATUSES" ;;
+  api\ repos/*/*/branches/*)
+    # timeout が無い環境で review-stamp.sh が origin の先頭を読む。FAKE_GH_BRANCH_TIP を返す
+    [ -n "${FAKE_GH_BRANCH_TIP:-}" ] || exit 1
+    printf '%s\n' "$FAKE_GH_BRANCH_TIP" ;;
   "api -X")
     # review-stamp.sh が status を付ける POST。FAKE_GH_POST_FAIL=1 で失敗させる
     [ "${FAKE_GH_POST_FAIL:-}" = 1 ] && exit 1
@@ -468,6 +472,24 @@ out=$(cd "$r" && FAKE_GH_POST_FAIL=1 PATH="$fakebin:$PATH" "$stamp" 2>&1); code=
 if [ "$code" = 0 ] && [ "$(cat "$stampfile")" = "$(head_of "$r")" ] && printf '%s' "$out" | grep -q '付けられなかった'; then pass "stamp: status POST fails, local stamp kept, exit 0"; else fail "stamp: status POST fails, local stamp kept, exit 0 (exit $code, got: $out)"; fi
 out=$(cd "$r" && FAKE_GH_POST_FAIL=1 PATH="$fakebin:$PATH" "$stamp" --publish 2>&1); code=$?
 if [ "$code" = 1 ]; then pass "stamp --publish: status POST fails, exit 1"; else fail "stamp --publish: status POST fails, exit 1 (exit $code, got: $out)"; fi
+# timeout が無い環境（macOS など）: origin の先頭を gh api で読む
+notimeout="$tmp/notimeout"
+mkdir -p "$notimeout"
+for d in $(printf '%s' "$PATH" | tr ':' ' '); do
+  for b in "$d"/*; do
+    n=${b##*/}
+    [ "$n" = timeout ] && continue
+    [ -e "$notimeout/$n" ] || ln -s "$b" "$notimeout/$n" 2>/dev/null
+  done
+done
+FAKE_GH_LOG=$log; export FAKE_GH_LOG
+: > "$log"
+out=$(cd "$r" && FAKE_GH_BRANCH_TIP=$(head_of "$r") PATH="$fakebin:$notimeout" "$stamp" --publish 2>&1); code=$?
+if [ "$code" = 0 ] && grep -q "api repos/o/h/branches/child/x" "$log" && grep -q "api -X POST repos/o/h/statuses/$(head_of "$r")" "$log"; then pass "stamp --publish without timeout: reads the tip through gh api and posts"; else fail "stamp --publish without timeout: reads the tip through gh api and posts (exit $code, got: $out; log: $(cat "$log"))"; fi
+: > "$log"
+out=$(cd "$r" && PATH="$fakebin:$notimeout" "$stamp" --publish 2>&1); code=$?
+if [ "$code" = 1 ] && ! grep -q 'statuses' "$log" && printf '%s' "$out" | grep -q '読めなかった'; then pass "stamp --publish without timeout: tip unreadable, no status, exit 1"; else fail "stamp --publish without timeout: tip unreadable, no status, exit 1 (exit $code, got: $out)"; fi
+unset FAKE_GH_LOG
 unset FAKE_GH_LOG
 sha=$(head_of "$r")
 rm -f "$stampfile"
