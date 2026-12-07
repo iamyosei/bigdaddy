@@ -161,6 +161,21 @@ make_body | sed 's/$/\r/' | reset
 run append 7 '判断の記録（親）' "$tmp/add" >/dev/null; code=$?
 [ "$code" = 0 ] && [ "$(grep -c '判断の記録（親）' "$FAKE_GH_BODY")" = 3 ] && [ "$(grep -c '^## 判断の記録' "$FAKE_GH_BODY")" = 1 ] && pass "append on a CRLF body adds to the existing section" || fail "append on a CRLF body (exit $code)"
 
+# append: 中身にマーカー行がある、見出しに改行がある
+make_body | reset
+printf '%s\n' 'quote:' '<!-- brief-section:end 最後の節 -->' > "$tmp/bad1"
+expect_exit "append: content with this section's end marker exits 1 before writing" 1 append 7 '最後の節' "$tmp/bad1"
+printf '%s\n' '  <!-- brief-section:begin 別の節 -->  ' > "$tmp/bad2"
+expect_exit "append: content with another section's marker exits 1" 1 append 7 '最後の節' "$tmp/bad2"
+printf '%s\n' '```' "$SB" '```' > "$tmp/bad3"
+expect_exit "append: content with a state marker exits 1" 1 append 7 '新しい節' "$tmp/bad3"
+printf '%s\n' "インラインなら \`$SB\` は足せる" > "$tmp/ok1"
+run append 7 '最後の節' "$tmp/ok1" >/dev/null; code=$?
+[ "$code" = 0 ] && run get 7 >/dev/null && pass "append: a marker text inside inline code is allowed and the state stays readable" || fail "append: inline marker text (exit $code)"
+make_body | reset
+expect_exit "append: heading with a newline exits 2" 2 append 7 "$(printf 'a\nb')" "$tmp/add"
+expect_exit "append: heading containing --> exits 2" 2 append 7 'a --> b' "$tmp/add"
+
 # append: 拒否
 make_body | reset
 expect_exit "append: legacy section without markers exits 1" 1 append 7 '古い節' "$tmp/add"

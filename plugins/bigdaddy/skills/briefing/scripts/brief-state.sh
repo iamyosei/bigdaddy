@@ -161,8 +161,13 @@ case "$cmd" in
     heading=$1
     file=$2
     [ -n "$heading" ] || fail2 "見出しが空"
+    case "$heading" in *"-->"*) fail2 "見出しに --> は使えない" ;; esac
+    [ "$(printf '%s' "$heading" | wc -l | tr -d ' ')" = 0 ] && [ "$(printf '%s' "$heading" | tr -d '\r')" = "$heading" ] || fail2 "見出しに改行や CR は使えない"
     [ -f "$file" ] && [ -r "$file" ] || fail2 "ファイル $file を読めない"
     [ -s "$file" ] || fail2 "ファイル $file が空"
+    awk '{ l = $0; sub(/\r$/, "", l); gsub(/^[ \t]+|[ \t]+$/, "", l) }
+      l == "<!-- brief-state:begin -->" || l == "<!-- brief-state:end -->" || l ~ /^<!-- brief-section:(begin|end) .* -->$/ { f = 1 }
+      END { exit f ? 1 : 0 }' "$file" || fail1 "ファイル $file に、状態か節のマーカーと一致する行がある（本文のマーカーが壊れるので足さない）"
     cp "$file" "$tmp/content"
     if [ "$(last_byte_hex "$tmp/content")" != 0a ]; then printf '\n' >> "$tmp/content"; fi
     read_body "$tmp/body"
