@@ -7,10 +7,10 @@
 6606 docs/workflow.md
 5698 plugins/bigdaddy/skills/agent-reasoning-playbook/SKILL.md
 14294 plugins/bigdaddy/skills/briefing/SKILL.md
-11149 plugins/bigdaddy/skills/briefing/references/brief-template.md
+11221 plugins/bigdaddy/skills/briefing/references/brief-template.md
 2322 plugins/bigdaddy/skills/briefing/references/naze-naze.md
 1179 plugins/bigdaddy/skills/briefing/references/proxy-answers.md
-8696 plugins/bigdaddy/skills/briefing/references/topic.md
+8843 plugins/bigdaddy/skills/briefing/references/topic.md
 542 plugins/bigdaddy/skills/briefing/references/writing.md
 6093 plugins/bigdaddy/skills/jev-gates/SKILL.md
 7346 plugins/bigdaddy/skills/logic-audit/SKILL.md

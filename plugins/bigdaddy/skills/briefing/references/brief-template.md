@@ -133,4 +133,4 @@ PR の概要、Issue、コミット本文、ドキュメントを日本語で書
   - `## 判断の記録（全子分）`: 子 PR 本文の「判断の記録」（`gh pr view <番号> --json body`）を、指示書ごとに載せる
   - QA の間に default branch が進んで、追従が要るときは、追加の作業として書く。QA の直前の追従は済んでいる。rebase は自動でしない
   - マージのあとで topic を消してよいこと
-- 節は `scripts/brief-state.sh append <番号> <見出し> <ファイル>` で足す。節を書き換えるときだけ `gh pr edit <番号> --body-file <ファイル>` で本文を渡す（本文の中の語を hook がコマンドと取り違えないようにするため）。そのあと `gh pr ready <番号>` で ready にする。マージはしない（hook は止めない）。PR の URL を利用者に渡す。
+- 節は `scripts/brief-state.sh append <番号> <見出し> <ファイル>` で足す（節のマーカー `<!-- brief-section:begin <見出し> -->` と end の間に入る。節が無ければマーカーごと作る）。節を書き換えるときだけ `gh pr edit <番号> --body-file <ファイル>` で本文を渡す（本文の中の語を hook がコマンドと取り違えないようにするため）。そのあと `gh pr ready <番号>` で ready にする。マージはしない（hook は止めない）。PR の URL を利用者に渡す。

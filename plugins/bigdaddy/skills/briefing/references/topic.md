@@ -2,8 +2,8 @@
 
 briefing の SKILL.md の「分ける」節から、指示書が 2 枚以上のときに読む。ここで「「画面設計」節」「「本人に必ず返すもの」」などと書いた節は briefing の SKILL.md の節、`references/` のパスは briefing の skill のフォルダからのパス。
 
-  1. 親（このセッション）が、画面設計の合意（「画面設計」節）を取ったあと（合意した URL は、状態の JSON の `design` に書く）、親の worktree で default branch から `topic/<slug>` を切る。slug は依頼を表す短い英小文字にする。差分が 0 だと PR を作れないので、空のコミットを 1 つ足す。そのあと `git push -u origin topic/<slug>` を単独のコマンドで実行し、topic から default branch への PR を draft で作る。各指示書に ID（例: `<slug>-01`）を付ける。draft PR の本文に、状態の JSON（手順 2）と、指示書の全文（指示書ごとに `<details>` で折りたたむ）を書く。各指示書の「repo の約束」には、PR の base（topic）と ID を書く。子のブランチ名、子 PR のタイトル、セッションの title には、必ずその ID を入れる（ブランチは `start_session` の `branch_name` を `<ID>/<要約>` にする。title と PR のタイトルは `<ID>: <要約>`）。
-  2. 状態は、会話の外に置く。正本は、最終 PR の本文の `## 指示書の状態` 節にある JSON のコードブロック 1 つ。人が読む要約を JSON から書いてよいが、正本は JSON で、親が書き換えるのもこのブロックだけ。読むときは `briefing` の `scripts/brief-state.sh` の `get`、書き換えるときは `set` を使う（使い方はスクリプトの冒頭。形を確かめてブロックの中だけを置き換え、読み直して確かめる）。親だけが書き換え、子は触らない。形は次のとおり。
+  1. 親（このセッション）が、画面設計の合意（「画面設計」節）を取ったあと（合意した URL は、状態の JSON の `design` に書く）、親の worktree で default branch から `topic/<slug>` を切る。slug は依頼を表す短い英小文字にする。差分が 0 だと PR を作れないので、空のコミットを 1 つ足す。そのあと `git push -u origin topic/<slug>` を単独のコマンドで実行し、topic から default branch への PR を draft で作る。各指示書に ID（例: `<slug>-01`）を付ける。draft PR の本文に、状態の JSON（手順 2。マーカーで挟む）と、指示書の全文（指示書ごとに `<details>` で折りたたむ）を書く。各指示書の「repo の約束」には、PR の base（topic）と ID を書く。子のブランチ名、子 PR のタイトル、セッションの title には、必ずその ID を入れる（ブランチは `start_session` の `branch_name` を `<ID>/<要約>` にする。title と PR のタイトルは `<ID>: <要約>`）。
+  2. 状態は、会話の外に置く。正本は、最終 PR の本文の `## 指示書の状態` 節にある JSON のコードブロック 1 つ。人が読む要約を JSON から書いてよいが、正本は JSON で、親が書き換えるのもこのブロックだけ。JSON のフェンスは、行全体が `<!-- brief-state:begin -->` の行と `<!-- brief-state:end -->` の行で挟む（手順 1 で本文を作るときに書く。マーカーが無い最終 PR は、使う前に手で一度だけ足す。スクリプトは足さない）。読むときは `briefing` の `scripts/brief-state.sh` の `get`、書き換えるときは `set` を使う（使い方はスクリプトの冒頭。マーカーの間のフェンスだけを置き換え、読み直して確かめる）。親だけが書き換え、子は触らない。形は次のとおり。
 
      ```json
      {
