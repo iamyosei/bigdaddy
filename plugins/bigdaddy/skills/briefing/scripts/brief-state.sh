@@ -49,10 +49,17 @@ read_body() {
   fi
 }
 
-# 状態の節にある最初の ```json ブロックの、開きと閉じのフェンスの行番号を「開き 閉じ」で出す。
-# 行末の CR は無視する。コードブロックの中と <details> の中の `## ` は見出しとして数えない（指示書の全文が <details> に入るため）
+# 見出しの数え方の共通部分（awk）。行ごとに <details の数から </details> の数を引いて depth に足す（行頭に限らない、大文字小文字は区別しない）。
+# コードブロックの中と <details> の中の `## ` は見出しとして数えない（指示書の全文が <details> に入るため）。行末の CR は無視する
+AWK_COMMON='
+  function cnt(s, pat,   n) { n = 0; while (match(s, pat)) { n++; s = substr(s, RSTART + RLENGTH) } return n }
+  function delta(s) { s = tolower(s); return cnt(s, "<details") - cnt(s, "</details>") }
+  function step(s) { before = depth; depth += delta(s); if (depth < 0) depth = 0; return before }
+'
+
+# 状態の節にある最初の ```json ブロックの、開きと閉じのフェンスの行番号を「開き 閉じ」で出す
 locate_state() {
-  H=$STATE_HEADING awk '
+  H=$STATE_HEADING awk "$AWK_COMMON"'
     { sub(/\r$/, "") }
     open { if ($0 == "```") { print open, NR; found = 1; exit } next }
     /^```/ {
@@ -60,23 +67,19 @@ locate_state() {
       infence = !infence; next
     }
     infence { next }
-    /^<details/ { depth++; next }
-    /^<\/details>/ { if (depth > 0) depth--; next }
-    depth > 0 { next }
+    step($0) > 0 { next }
     /^## / { if (insec) exit; if ($0 == ENVIRON["H"]) insec = 1 }
     END { exit found ? 0 : 1 }
   ' "$1"
 }
 
-# 見出しの行番号、節の最後の空でない行の番号を「見出し 最後 次の見出し」で出す（次の見出しが無ければ 0）。数え方は locate_state と同じ
+# 見出しの行番号、節の最後の空でない行の番号を「見出し 最後 次の見出し」で出す（次の見出しが無ければ 0）
 locate_section() {
-  H="## $2" awk '
+  H="## $2" awk "$AWK_COMMON"'
     { sub(/\r$/, "") }
     /^```/ { infence = !infence; if (insec) { last = NR }; next }
     infence { if (insec && $0 !~ /^[[:space:]]*$/) last = NR; next }
-    /^<details/ { depth++ }
-    /^<\/details>/ { if (depth > 0) depth-- ; if (insec) last = NR; next }
-    depth > 0 { if (insec && $0 !~ /^[[:space:]]*$/) last = NR; next }
+    step($0) > 0 { if (insec && $0 !~ /^[[:space:]]*$/) last = NR; next }
     /^## / {
       if (insec) { nxt = NR; exit }
       if ($0 == ENVIRON["H"]) { insec = 1; head = NR; last = NR }

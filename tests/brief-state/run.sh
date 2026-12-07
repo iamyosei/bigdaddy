@@ -166,6 +166,21 @@ printf '%s\n' '## 新しい見出し付きの中身' '本文' > "$tmp/add3"
 run append 7 '最後' "$tmp/add3" >/dev/null; code=$?
 [ "$code" = 0 ] && pass "append of content with its own heading succeeds" || fail "append of content with its own heading (exit $code)"
 
+# 1 行に収まった <details>…</details>（再現 1・2、1 行に 2 組、閉じて開く行）と、別の行に開閉がある既存の形
+printf '%s\n' '## 人間が確かめること' '' '- [ ] 既存' '<details><summary>ログ</summary>詳細</details>' '' '## 最後' '' '末尾' | reset
+run append 7 '人間が確かめること' "$tmp/add1" >/dev/null; code=$?
+expected=$(printf '%s\n' '## 人間が確かめること' '' '- [ ] 既存' '<details><summary>ログ</summary>詳細</details>' '' '- [ ] 追加' '' '## 最後' '' '末尾')
+[ "$code" = 0 ] && [ "$(cat "$FAKE_GH_BODY")" = "$expected" ] && pass "append: one-line <details> in the target section" || fail "append: one-line <details> in the target section (exit $code)"
+printf '%s\n' '## 概要' '<details><summary>a</summary>b</details>' '' '## 人間が確かめること' '' '- [ ] 既存' '' '## 最後' '' '末尾' | reset
+run append 7 '人間が確かめること' "$tmp/add1" >/dev/null; code=$?
+[ "$code" = 0 ] && [ "$(grep -c '## 人間が確かめること' "$FAKE_GH_BODY")" = 1 ] && [ "$(grep -n '追加' "$FAKE_GH_BODY" | cut -d: -f1)" = 8 ] && pass "append: one-line <details> before the target section" || fail "append: one-line <details> before the target section (exit $code)"
+printf '%s\n' '## 概要' '<details>a</details> <DETAILS>b</Details>' '</details><details>' '## 内側' '</details>' '' '## 人間が確かめること' '' '- [ ] 既存' '' '## 最後' | reset
+run append 7 '人間が確かめること' "$tmp/add1" >/dev/null; code=$?
+[ "$code" = 0 ] && [ "$(grep -c '## 人間が確かめること' "$FAKE_GH_BODY")" = 1 ] && [ "$(grep -n '追加' "$FAKE_GH_BODY" | cut -d: -f1)" = 11 ] && pass "append: two pairs on one line and a close-then-open line keep the depth right" || fail "append: two pairs on one line (exit $code)"
+{ printf '%s\n' '<details><summary>a</summary>b</details>' ''; make_body; } | reset
+run set 7 '.qa="実施中"' >/dev/null; code=$?
+[ "$code" = 0 ] && grep -q '実施中' "$FAKE_GH_BODY" && pass "set: one-line <details> before the state section" || fail "set: one-line <details> before the state section (exit $code)"
+
 # 書き込みのあとに標準出力へ書けなくても、exit 0
 make_body | reset
 sh -c 'PATH="$1:$PATH" sh "$2" set 7 ".qa=\"済2\"" >&-' sh "$fakebin" "$script" 2>/dev/null; code=$?
