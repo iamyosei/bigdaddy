@@ -141,6 +141,36 @@ make_body | reset
 run -R owner/repo append 7 '最後の節' "$tmp/add" >/dev/null
 if grep '^gh pr edit' "$FAKE_GH_LOG" | grep -q -- '-R owner/repo' && ! grep '^gh pr' "$FAKE_GH_LOG" | grep -vq -- '-R owner/repo'; then pass "-R reaches pr view and pr edit (append)"; else fail "-R reaches pr view and pr edit (append)"; fi
 
+# CRLF の本文で、append は既存の節に足し、節を増やさない
+printf '## 概要\r\n\r\n説明\r\n\r\n## 人間が確かめること\r\n\r\n- [ ] 既存\r\n\r\n## 最後\r\n\r\n末尾\r\n' | reset
+printf '%s\n' '- [ ] 追加' > "$tmp/add1"
+run append 7 '人間が確かめること' "$tmp/add1" >/dev/null; code=$?
+if [ "$code" = 0 ] && [ "$(grep -c '人間が確かめること' "$FAKE_GH_BODY")" = 1 ] && [ "$(grep -n '追加' "$FAKE_GH_BODY" | cut -d: -f1)" = 9 ]; then pass "append on a CRLF body adds to the existing section"; else fail "append on a CRLF body (exit $code)"; fi
+
+# <details> の中の囲みの無い見出しは、節の境目ではない
+details_body() {
+  printf '%s\n' '## 指示書の状態' '' '```json'
+  printf '%s\n' "$state"
+  printf '%s\n' '```' '' '## 人間が確かめること' '' '- [ ] 既存' '' '## 指示書' '' '<details>' '<summary>指示書 x-01</summary>' '' '## 指示書（briefing から）' '### なぜ' '理由' '</details>' '' '## 最後' '' '末尾'
+}
+details_body | reset
+run append 7 '人間が確かめること' "$tmp/add1" >/dev/null; code=$?
+expected=$(printf '%s\n' '## 指示書の状態' '' '```json' "$state" '```' '' '## 人間が確かめること' '' '- [ ] 既存' '' '- [ ] 追加' '' '## 指示書' '' '<details>' '<summary>指示書 x-01</summary>' '' '## 指示書（briefing から）' '### なぜ' '理由' '</details>' '' '## 最後' '' '末尾')
+[ "$code" = 0 ] && [ "$(cat "$FAKE_GH_BODY")" = "$expected" ] && pass "append stays out of a following <details> block" || fail "append before a <details> block (exit $code)"
+details_body | reset
+printf '%s\n' '<details>' '<summary>指示書 x-02</summary>' '' '## 指示書（briefing から）' '理由 2' '</details>' > "$tmp/add2"
+run append 7 '指示書' "$tmp/add2" >/dev/null; code=$?
+[ "$code" = 0 ] && [ "$(grep -c '指示書 x-0' "$FAKE_GH_BODY")" = 2 ] && [ "$(awk '/x-02/{f=1} f&&/## 最後/{print "late"; exit}' "$FAKE_GH_BODY")" = late ] && pass "append of a <details> block with a heading inside lands after the existing ones" || fail "append of a <details> block (exit $code)"
+details_body | reset
+printf '%s\n' '## 新しい見出し付きの中身' '本文' > "$tmp/add3"
+run append 7 '最後' "$tmp/add3" >/dev/null; code=$?
+[ "$code" = 0 ] && pass "append of content with its own heading succeeds" || fail "append of content with its own heading (exit $code)"
+
+# 書き込みのあとに標準出力へ書けなくても、exit 0
+make_body | reset
+sh -c 'PATH="$1:$PATH" sh "$2" set 7 ".qa=\"済2\"" >&-' sh "$fakebin" "$script" 2>/dev/null; code=$?
+[ "$code" = 0 ] && grep -q '済2' "$FAKE_GH_BODY" && pass "set exits 0 when stdout is closed after the write" || fail "set with closed stdout (exit $code)"
+
 # 使い方の誤り
 make_body | reset
 expect_exit "no arguments exits 2" 2

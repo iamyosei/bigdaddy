@@ -49,25 +49,34 @@ read_body() {
   fi
 }
 
-# 状態の節にある最初の ```json ブロックの、開きと閉じのフェンスの行番号を「開き 閉じ」で出す。コードブロックの中の見出しは見出しとして数えない
+# 状態の節にある最初の ```json ブロックの、開きと閉じのフェンスの行番号を「開き 閉じ」で出す。
+# 行末の CR は無視する。コードブロックの中と <details> の中の `## ` は見出しとして数えない（指示書の全文が <details> に入るため）
 locate_state() {
   H=$STATE_HEADING awk '
+    { sub(/\r$/, "") }
     open { if ($0 == "```") { print open, NR; found = 1; exit } next }
     /^```/ {
       if (!infence && insec && $0 == "```json") { open = NR; next }
       infence = !infence; next
     }
     infence { next }
+    /^<details/ { depth++; next }
+    /^<\/details>/ { if (depth > 0) depth--; next }
+    depth > 0 { next }
     /^## / { if (insec) exit; if ($0 == ENVIRON["H"]) insec = 1 }
     END { exit found ? 0 : 1 }
   ' "$1"
 }
 
-# 見出しの行番号、節の最後の空でない行の番号を「見出し 最後 次の見出し」で出す（次の見出しが無ければ 0）
+# 見出しの行番号、節の最後の空でない行の番号を「見出し 最後 次の見出し」で出す（次の見出しが無ければ 0）。数え方は locate_state と同じ
 locate_section() {
   H="## $2" awk '
+    { sub(/\r$/, "") }
     /^```/ { infence = !infence; if (insec) { last = NR }; next }
     infence { if (insec && $0 !~ /^[[:space:]]*$/) last = NR; next }
+    /^<details/ { depth++ }
+    /^<\/details>/ { if (depth > 0) depth-- ; if (insec) last = NR; next }
+    depth > 0 { if (insec && $0 !~ /^[[:space:]]*$/) last = NR; next }
     /^## / {
       if (insec) { nxt = NR; exit }
       if ($0 == ENVIRON["H"]) { insec = 1; head = NR; last = NR }
@@ -76,6 +85,11 @@ locate_section() {
     insec && $0 !~ /^[[:space:]]*$/ { last = NR }
     END { if (!head) exit 1; print head, last, nxt + 0 }
   ' "$1"
+}
+
+# 読み直しの比較用。CR と、末尾の空行を落とす
+normalize() {
+  tr -d '\r' < "$1" | awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print l[i] }'
 }
 
 shape_filter='
@@ -131,7 +145,7 @@ case "$cmd" in
     jq -S . "$tmp/new.json" > "$tmp/want.sorted"
     jq -S . "$tmp/after.json" > "$tmp/got.sorted"
     cmp -s "$tmp/want.sorted" "$tmp/got.sorted" || fail1 "書いたあとの読み直しが一致しない（PR $pr の状態の JSON を確かめる）"
-    cat "$tmp/new.json"
+    cat "$tmp/new.json" || true
     ;;
   append)
     [ $# -eq 2 ] || fail2 "append には見出しとファイルが要る"
@@ -167,14 +181,9 @@ case "$cmd" in
     fi
     gh_pr edit "$pr" --body-file "$tmp/new.body" >/dev/null || fail1 "gh pr edit が失敗した"
     read_body "$tmp/after"
-    range=$(locate_section "$tmp/after" "$heading") || fail1 "書いたあとの本文に「## $heading」節が無い"
-    head_line=${range%% *}
-    next=${range##* }
-    if [ "$next" -gt 0 ]; then end=$((next - 1)); else end=\$; fi
-    sed -n "${head_line},${end}p" "$tmp/after" > "$tmp/section"
-    awk 'NR == FNR { c[++n] = $0; next } { s[++m] = $0 }
-      END { for (i = 1; i + n - 1 <= m; i++) { ok = 1; for (j = 1; j <= n; j++) if (s[i + j - 1] != c[j]) { ok = 0; break } if (ok) exit 0 } exit 1 }' \
-      "$tmp/content" "$tmp/section" || fail1 "書いたあとの読み直しで、中身が「## $heading」節に入っていない"
+    normalize "$tmp/new.body" > "$tmp/want.norm"
+    normalize "$tmp/after" > "$tmp/got.norm"
+    cmp -s "$tmp/want.norm" "$tmp/got.norm" || fail1 "書いたあとの読み直しが一致しない（PR $pr の「## $heading」節を確かめる。再実行すると二重に足される）"
     ;;
   *)
     fail2 "知らないコマンド: $cmd"
