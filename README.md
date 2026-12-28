@@ -1,25 +1,17 @@
 # bigdaddy
 
-A Claude Code plugin, an agent workflow that wraps [pstack](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code). It checks the scope of a request before deciding whether to hand it to a separate session.
+A workflow for Claude Code and Codex that wraps [pstack](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code).
 
 ## How it works
 
-For a clear, reversible local edit you can verify directly (Small), the current session makes the change, checks it and opens a PR. Repository requirements still apply. If the scope grows or risk is unclear, follow the full workflow below.
+One agent keeps the context from investigation through implementation, verification and the PR. Start independent checks early and use their running time for other work.
 
-1. `bigdaddy:briefing` prepares one brief (Medium) or several (Large).
-2. A separate session runs `poteto-mode` on the brief and implements it.
-3. An agent other than the implementer reviews the diff in isolation.
-4. The reviewed diff becomes a pull request.
-5. You merge the pull request.
-
-When there are two or more briefs, child PRs are collected on `topic/<slug>` and you check one final PR. See [docs/workflow.md](docs/workflow.md).
-
-Four features set it apart.
-
-- For Medium and Large, planning and implementation run in separate sessions. `briefing` only writes the brief and never writes code. The child session implements from the brief.
+- When permitted, up to two lightweight helpers can investigate independent questions or check batches of facts while the main agent works. They are instructed to return evidence without editing, sending or delegating. The main agent verifies their findings. If the lightweight model is unavailable, the main agent continues alone.
+- Claude Code uses Haiku for this help. The Codex skill requests `gpt-6-luna` with low effort and a fresh context.
+- Request a brief or session handoff explicitly. Multiple handed-off briefs can share a topic branch. See [docs/workflow.md](docs/workflow.md).
 - It limits when it asks you. It does not ask what observation and proxy answers can settle. Once implementation starts, it asks only about merging to the default branch, writing to production data, external sends and feature flags the brief does not name, and a change of direction.
 - Agents ask before merging to the default branch. A hook lets only reviewed heads merge into a topic.
-- A different agent from the implementer does the review. It never sees the implementer's reasoning, and from the second round on it reviews only the fixed diff.
+- Required isolated reviews stay separate from optional help. A different agent does that review. It never sees the implementer's reasoning, and from the second round on it reviews only the fixed diff.
 
 ## Requirements
 
@@ -38,7 +30,7 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
 cp -R codex/bigdaddy "${CODEX_HOME:-$HOME/.codex}/skills/"
 ```
 
-Start a new chat and try `$bigdaddy Fix this README typo`. The skill uses the enabled Codex plugins and shares personal proxy answers with Claude. It does not depend on Claude hooks. If delegation is unavailable, it returns a brief for a fresh chat. Repeat the copy after updating the skill.
+Start a new chat and try `$bigdaddy Fix this README typo`. The skill uses the enabled Codex plugins and shares personal proxy answers with Claude. It does not depend on Claude hooks. Repeat the copy after updating the skill.
 
 ## Claude Code install
 
@@ -73,7 +65,7 @@ To use a pstack skill directly, type `/pstack:<name>`.
 ### When to use it
 
 - Good fit: a change you want as a reviewed PR. Bug investigation and fixes, new features, refactoring, and work that splits into several PRs.
-- Answer questions directly. A typo can be Small. A one-line authorization change always needs a brief.
+- Answer questions directly. A typo can skip plugin review. A one-line authorization change still needs isolated review.
 
 ### What you may be asked
 
@@ -83,7 +75,7 @@ When preparing a brief, `briefing` asks about preferences and specs that observa
 
 | skill | role |
 |---|---|
-| `briefing` | Checks scope and hands off work that needs a brief. Writes no code |
+| `briefing` | Keeps implementation in the current session and prepares briefs on request |
 | `jev-gates` | Procedure and scripts for deciding branches, narrowing, and completion with Jev |
 | `review-triage-loop` | Sorts external review findings and fixes them. Also sets the number and scope of isolated review rounds |
 | `agent-reasoning-playbook` | Checklist for reasoning, verification, decomposition, and metacognition |
