@@ -25,7 +25,7 @@ export LC_ALL
 targets() {
   (
     cd "$1" || exit 1
-    for f in plugins/bigdaddy/skills/*/SKILL.md plugins/bigdaddy/skills/*/references/*.md README.md docs/*.md; do
+    for f in codex/bigdaddy/SKILL.md plugins/bigdaddy/skills/*/SKILL.md plugins/bigdaddy/skills/*/references/*.md README.md docs/*.md; do
       [ -f "$f" ] && echo "$f"
     done
   )
