@@ -1,0 +1,4 @@
+{
+  "values": { "resource": "items", "label": "name", "rank": "stock", "query": "q" },
+  "files": ["db.mjs", "api.mjs"]
+}

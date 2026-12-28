@@ -28,3 +28,24 @@ Up to two run at once. Each result line contains the zero-based command index, s
 Run `sh tests/codex/solo.sh` in the bigdaddy repository for offline tests.
 
 To compare five local test suites with the same commands and checkout, run `node tests/codex/benchmark.mjs` from the bigdaddy repository. It alternates serial and batched execution, three samples each, and prints elapsed milliseconds and stdout bytes. This offline measurement does not call a model or estimate token usage.
+
+## Reuse a stable implementation
+
+Use `scripts/scaffold.mjs` when a project already has trusted templates for the recurring part of a task. Keep one-off application logic and tests with the agent. The generator runs locally, makes no model calls and does not run the generated code.
+
+For example, run this from the bigdaddy checkout with Node 26. It creates two files in a fresh temporary directory.
+
+```sh
+root=$PWD
+dest=$(mktemp -d)
+(
+  cd "$dest" &&
+  node "$root/codex/bigdaddy/scripts/scaffold.mjs" "$root/tests/codex/fixtures/search/inventory.json"
+)
+```
+
+The manifest lists output filenames in `files` and substitutions in `values`. Each output takes its source from a sibling file named `<filename>.tpl`. The example uses `{{resource}}`, `{{query}}`, `{{label}}` and `{{rank}}` to implement a SQLite text search and a GET endpoint. To try a second resource, see `node --test tests/codex/scaffold.mjs`.
+
+- Use a private, idle output directory. Only flat filenames are supported. Existing files and links are rejected. On write failure, the tool attempts to remove only files it created during this run.
+- Use trusted templates and review the manifest. Values are ASCII identifiers, not arbitrary strings. The tool does no language-specific validation. It cannot detect reserved or colliding field names.
+- Before handing off to Codex, tell it which files already exist, their interfaces, and what still needs implementing. Verify the full result, including generated code. Keep the templates only if future reuse justifies maintaining them.
