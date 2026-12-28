@@ -32,6 +32,8 @@ cp -R codex/bigdaddy "${CODEX_HOME:-$HOME/.codex}/skills/"
 
 Start a new chat and try `$bigdaddy Fix this README typo`. The skill uses the enabled Codex plugins and shares personal proxy answers with Claude. It does not depend on Claude hooks. Repeat the copy after updating the skill.
 
+For the optional Node.js helpers to prepare a request and run independent checks, see [Codex CLI examples](codex/README.md).
+
 ## Claude Code install
 
 ```bash
