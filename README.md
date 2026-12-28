@@ -25,7 +25,22 @@ Four features set it apart.
 
 Claude Code, and `git`, `jq`, and `gh`, which the hooks and the skill procedures call.
 
-## Install
+## Codex
+
+For Codex, install the explicit `$bigdaddy` skill from this checkout. Skip the marketplace command if you already have it. Run `codex plugin marketplace upgrade bigdaddy` to update an older install.
+
+```sh
+codex plugin marketplace add iamyosei/bigdaddy
+codex plugin add bigdaddy@bigdaddy
+codex plugin add pstack@bigdaddy
+codex plugin add yomiyasu@bigdaddy
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+cp -R codex/bigdaddy "${CODEX_HOME:-$HOME/.codex}/skills/"
+```
+
+Start a new chat and try `$bigdaddy Fix this README typo`. The skill uses the enabled Codex plugins and shares personal proxy answers with Claude. It does not depend on Claude hooks. If delegation is unavailable, it returns a brief for a fresh chat. Repeat the copy after updating the skill.
+
+## Claude Code install
 
 ```bash
 claude plugin marketplace add iamyosei/bigdaddy
