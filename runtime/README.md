@@ -1,10 +1,10 @@
 # Local swarm for Codex (experimental)
 
-Use this when independent workers can write disjoint text files against a stable contract. Start with one worker or one ordinary Codex session for small jobs. This is an opt-in CLI. It does not replace briefing, change your plugins, or authorize a push or merge.
+Use this when independent workers can write disjoint text files against a stable contract. Give the queue one request. The first worker starts implementation and can release independent work as it discovers it. This is an opt-in CLI. It does not replace briefing, change your plugins, or authorize a push or merge.
 
 ## Try the inventory example
 
-Requires Node 26, Git, and a signed-in Codex CLI with `exec --json`. Set `BIGDADDY_CODEX` to an absolute executable path to select another installed CLI. The example makes **four real Codex calls**, up to three at once. Run the offline tests instead to use a fake CLI.
+Requires Node 26, Git, and a signed-in Codex CLI with `exec --json`. Set `BIGDADDY_CODEX` to an absolute executable path to select another installed CLI. The dynamic example makes **one to four real Codex calls**, up to three at once. Run the offline tests instead to use a fake CLI.
 
 From the bigdaddy checkout:
 
@@ -13,7 +13,7 @@ cli="$PWD/runtime/cli.ts"
 example="$PWD/runtime/examples/inventory"
 sandbox=$(mktemp -d)
 cp "$example/contract.md" "$sandbox/"
-node "$example/plan.mjs" --shared > "$sandbox/plan.json"
+node "$example/plan.mjs" --dynamic > "$sandbox/plan.json"
 (
   set -e
   cd "$sandbox"
@@ -26,11 +26,37 @@ node "$example/plan.mjs" --shared > "$sandbox/plan.json"
 )
 ```
 
-Inspect the generated code before running it. Then use `node "$example/check.mjs" "$sandbox/result"` to run 80 common checks and the generated tests. Omit `--shared` for a separate fresh run in which each worker reads the checked-in contract.
+Inspect the generated code before running it. Then use `node "$example/check.mjs" "$sandbox/result"` to run 80 common checks and the generated tests. Replace `--dynamic` with `--shared` for four predefined tasks with the same contract. Omit both flags for predefined tasks that read the contract from disk.
 
 ## Use your own repository
 
 Run init from the target Git checkout with a trusted local plan and a new, private database path outside the repository. Init records the current HEAD and the absolute checkout location. Uncommitted changes are excluded. Keep that checkout and commit available while running.
+
+### One request
+
+```json
+{
+  "goal": "Implement the parser and usage examples from spec.md.",
+  "files": ["src/parser.ts", "usage.md"],
+  "required": ["spec.md"]
+}
+```
+
+Give the complete list of intended outputs. Each must be created or changed. No size estimate or initial task breakdown is required. Defaults are 3 simultaneous attempts, 2 tries per task, a 30-second lease, 150,000 tokens reserved per claim and a 900,000 token admission budget. Set `concurrency` to 1 to keep the request together. With one file or one allowed slot there is no split instruction.
+
+A worker can publish one batch per attempt by atomically renaming a temporary JSON array to `.bigdaddy-split.json` in its worktree (64 KiB maximum). Example:
+
+```json
+[{"id":"examples","prompt":"Write usage examples from spec.md.","files":["usage.md"]}]
+```
+
+The worker continues with at least one file. Each transferred file has exactly one new owner. A recipient with multiple files can subdivide again. This bounds the task count by the output count. Use unique task IDs across the run. A child inherits upstream dependencies and may additionally list its producer or siblings in `needs`. Existing downstream consumers wait for all transferred parts. Workers cannot see concurrent edits. Provide shared contracts in committed files or `knowledge`.
+
+SQLite commits the complete batch and ownership changes together. Invalid batches fail the attempt. A retry only receives retained files. `events` records each split. Local `run` starts Codex only when a task is ready and a slot and reservation are available. Finished processes exit. A queue can grow even after processing starts.
+
+### Predefined tasks
+
+For a known dependency graph, specify `tasks` instead of top-level `files`. These tasks stay fixed unless you set `dynamic` to true.
 
 ```json
 {

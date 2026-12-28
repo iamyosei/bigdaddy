@@ -118,6 +118,12 @@ read -r goal
 read -r policy
 read -r label out
 test "$(cat spec)" = pinned
+if [ "$out" = "a.txt, b.txt" ]; then
+  echo '[{"id":"b","prompt":"write b","files":["b.txt"]}]' > tmp
+  mv tmp .bigdaddy-split.json
+  out=a.txt
+  sleep 0.8
+fi
 if [ "$out" = c.txt ]; then test "$(cat a.txt)" = a.txt; fi
 if [ "$out" = d.txt ]; then test "$(cat a.txt)" = a.txt; test "$(cat c.txt)" = c.txt; fi
 sleep 0.1
@@ -131,6 +137,17 @@ echo '{"type":"turn.completed","usage":{"input_tokens":12,"cached_input_tokens":
       cwd,
       env: { ...process.env, BIGDADDY_CODEX: bin },
     })
+  writeFileSync(join(cwd, 'auto'), JSON.stringify({ goal: 'example', files: ['a.txt', 'b.txt'] }))
+  await cmd('init', 'elastic', 'auto')
+  await cmd('run', 'elastic')
+  const log = JSON.parse((await cmd('events', 'elastic')).stdout)
+  assert.deepEqual(
+    log.slice(0, 4).map((e: { kind: string }) => e.kind),
+    ['init', 'claim', 'split', 'claim'],
+  )
+  assert.equal(log[3].id, 'b')
+  await cmd('export', 'elastic', 'auto-out')
+  assert.equal(readFileSync(join(cwd, 'auto-out', 'b.txt'), 'utf8'), 'b.txt\n')
   const configure = (required: string[]) =>
     writeFileSync(
       join(cwd, 'plan'),
@@ -221,4 +238,102 @@ test('failure in one branch lets an independent branch finish', () => {
     ['failed', 'done', 'pending'],
   )
   b.close()
+})
+
+test('nested transfers preserve inputs, downstream joins and exclusive ownership', () => {
+  const b = memory({
+    dynamic: true,
+    tasks: [
+      task('seed'),
+      { ...task('a', 'seed'), files: ['a.txt', 'b.txt', 'c.txt'] },
+      task('end', 'a'),
+    ],
+  })
+  done(b, take(b))
+  const a = take(b)
+  b.split(a, [{ ...task('b'), files: ['b.txt', 'c.txt'] }])
+  const child = take(b)
+  assert.equal(child.inputs['seed.txt'], 'seed')
+  b.split(child, [task('c')])
+  assert.equal(b.claim('busy'), 'wait')
+  done(b, a)
+  const c = take(b)
+  assert.equal(c.inputs['seed.txt'], 'seed')
+  done(b, child)
+  assert.equal(b.claim('join'), 'wait')
+  done(b, c)
+  const end = take(b)
+  assert.deepEqual(Object.keys(end.inputs).sort(), ['a.txt', 'b.txt', 'c.txt', 'seed.txt'])
+  done(b, end)
+  assert.equal(b.status().state, 'done')
+  b.close()
+})
+test('invalid splits roll back and retry can only resume retained files', () => {
+  const b = memory({ dynamic: true, tasks: [{ ...task('a'), files: ['a.txt', 'b.txt', 'c.txt'] }] })
+  const a = take(b)
+  for (const batch of [
+    [task('outside')],
+    [task('b'), task('b')],
+    [task('b', 'c'), task('c', 'b')],
+    [task('b'), task('c'), { ...task('other'), files: ['a.txt'] }],
+    [{ ...task('a'), files: ['b.txt'] }],
+  ]) {
+    assert.throws(() => b.split(a, batch))
+    assert.equal(b.status().tasks.length, 1)
+  }
+  b.split(a, [task('b')])
+  b.finish(a, { error: 'retry' }, usage)
+  const retry = take(b)
+  assert.deepEqual(retry.task.files, ['a.txt', 'c.txt'])
+  assert.throws(() => b.split(a, [task('c')]), /lease lost/)
+  assert.throws(() => b.split(retry, [task('b')]))
+  b.close()
+})
+test('a transfer cannot bypass budget admission', () => {
+  const b = memory({
+    dynamic: true,
+    budget: 100,
+    tasks: [{ ...task('a'), files: ['a.txt', 'b.txt'] }],
+  })
+  const a = take(b)
+  b.split(a, [task('b')])
+  assert.equal(b.claim('extra'), 'wait')
+  done(b, a)
+  assert.equal(b.status().state, 'budget')
+  b.close()
+})
+
+test('independent connections see live splits without replacing other branches', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bd-split-'))
+  const path = join(dir, 'run.db')
+  const first = new Board(path, {
+    plan: {
+      ...plan,
+      dynamic: true,
+      tasks: [
+        { ...task('a'), files: ['a.txt', 'c.txt'] },
+        { ...task('b'), files: ['b.txt', 'd.txt'] },
+      ],
+    },
+    source: { repo: 'unused', commit: 'unused' },
+  })
+  const second = new Board(path)
+  t.after(() => {
+    first.close()
+    second.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const a = take(first),
+    b = take(second)
+  first.split(a, [task('c')])
+  second.split(b, [task('d')])
+  done(first, a)
+  done(second, b)
+  const c = take(second),
+    d = take(first)
+  assert.equal(c.task.id, 'c')
+  assert.equal(d.task.id, 'd')
+  done(second, c)
+  done(first, d)
+  assert.deepEqual(Object.keys(first.outputs()).sort(), ['a.txt', 'b.txt', 'c.txt', 'd.txt'])
 })

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 export type Task = { id: string; prompt: string; files: string[]; needs?: string[] }
 export type Plan = {
+  dynamic?: boolean
   goal: string
   tasks: Task[]
   concurrency: number
@@ -32,6 +33,7 @@ function safePath(f: unknown): f is string {
 
 export function validate(p: Plan) {
   if (
+    (p.dynamic !== undefined && typeof p.dynamic !== 'boolean') ||
     !p.goal?.trim() ||
     !Array.isArray(p.required ?? []) ||
     !(p.required ?? []).every(safePath) ||
@@ -116,6 +118,10 @@ export class Board {
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      if (this.plan?.dynamic) {
+        const row = this.db.prepare('SELECT config FROM run').get()
+        this.plan = JSON.parse(String(row?.config)).plan
+      }
       const result = fn()
       this.db.exec('COMMIT')
       return result
@@ -177,6 +183,49 @@ export class Board {
       }
       return { task, key, inputs, notes }
     })
+  }
+  /** 分割は所有権の移転。各自に最低1ファイル残るので総タスク数は出力数を超えない。 */
+  split(job: Job, requests: Task[]) {
+    const updated = this.tx(() => {
+      if (!this.plan.dynamic || !Array.isArray(requests) || !requests.length)
+        throw Error('invalid split')
+      const parent = this.task(job.task.id)
+      if (
+        !this.db
+          .prepare("SELECT 1 FROM task WHERE id=? AND status='running' AND key=? AND until>?")
+          .get(parent.id, job.key, Date.now())
+      )
+        throw Error('lease lost')
+      const files = new Set(parent.files)
+      const ids = requests.map((t) => t.id)
+      const children = requests.map(({ id, prompt, files: outputs, needs = [] }) => {
+        if (
+          !Array.isArray(outputs) ||
+          !outputs.every((f) => files.delete(f)) ||
+          !Array.isArray(needs) ||
+          !needs.every((n) => ids.includes(n) || n === parent.id)
+        )
+          throw Error('invalid transfer')
+        return { id, prompt, files: outputs, needs: [...(parent.needs ?? []), ...needs] }
+      })
+      const rest = { ...parent, files: [...files] }
+      // 元の出力を待っていた後続は移転先の完了も待つ。
+      const tasks = this.plan.tasks.map((t) =>
+        t === parent
+          ? rest
+          : t.needs?.includes(parent.id)
+            ? { ...t, needs: [...t.needs, ...ids] }
+            : t,
+      )
+      const plan = { ...this.plan, tasks: [...tasks, ...children] }
+      validate(plan)
+      for (const id of ids) this.db.prepare('INSERT INTO task(id) VALUES (?)').run(id)
+      this.db.prepare('UPDATE run SET config=?').run(JSON.stringify({ plan, source: this.source }))
+      this.event(parent.id, 'split', { ids, remaining: rest.files })
+      return { plan, rest }
+    })
+    this.plan = updated.plan
+    job.task = updated.rest
   }
   renew(job: Job) {
     return this.tx(() => {

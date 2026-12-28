@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-const shared = process.argv.includes('--shared')
+const dynamic = process.argv.includes('--dynamic')
+const shared = dynamic || process.argv.includes('--shared')
 const contract = readFileSync(new URL('contract.md', import.meta.url), 'utf8')
 const tasks = Object.entries({
   db: 'db.mjs',
@@ -21,7 +22,7 @@ process.stdout.write(
     {
       goal: 'ローカル在庫検索アプリ。ほかの担当とは独立。check.mjs は採点用なので読まない。',
       required: ['contract.md'],
-      tasks,
+      ...(dynamic ? { files: tasks.flatMap((t) => t.files) } : { tasks }),
       concurrency: 3,
       attempts: 1,
       leaseMs: 30000,

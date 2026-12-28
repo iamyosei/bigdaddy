@@ -11,12 +11,28 @@ async function main() {
     )
   if (cmd === 'init') {
     if (!arg || existsSync(path)) throw Error('provide a new database path and a plan')
-    const plan = JSON.parse(readFileSync(arg, 'utf8'))
+    const input = JSON.parse(readFileSync(arg, 'utf8'))
+    if ('files' in input && 'tasks' in input) throw Error('choose files or tasks')
+    const plan =
+      'files' in input
+        ? {
+            concurrency: 3,
+            attempts: 2,
+            leaseMs: 30000,
+            reserve: 150000,
+            budget: 900000,
+            ...input,
+            dynamic: true,
+            tasks: [{ id: 'root', files: input.files, prompt: '依頼を実装する。' }],
+          }
+        : input
+    delete plan.files
     validate(plan)
     const repo = git('.', 'rev-parse', '--show-toplevel')
     const commit = git(repo, 'rev-parse', 'HEAD')
     const entry = (path: string) => git(repo, 'ls-tree', commit, '--', path)
     const regular = (path: string) => /^100(644|755) blob /.test(entry(path))
+    if (plan.dynamic && entry('.bigdaddy-split.json')) throw Error('reserved split path')
     for (const file of plan.required ?? []) {
       if (!regular(file)) throw Error('required input missing or non-regular: ' + file)
     }
@@ -51,8 +67,7 @@ async function main() {
       return Object.keys(files)
     }
     if (cmd !== 'worker' && cmd !== 'run') throw Error('unknown command or missing argument')
-    const n = cmd === 'worker' ? 1 : Math.min(board.plan.tasks.length, board.plan.concurrency)
-    await Promise.all(Array.from({ length: n }, () => work(path)))
+    await work(board, cmd === 'worker' ? 1 : board.plan.concurrency)
     const status = board.status()
     if (status.tasks.some((t) => t.status !== 'done')) process.exitCode = 1
     return status
