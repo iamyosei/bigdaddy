@@ -69,7 +69,7 @@ sequenceDiagram
 The blanks of a brief are the items in `plugins/bigdaddy/skills/briefing/references/brief-template.md`. briefing does not hand over a brief until all of them are filled. The blanks are filled in the following order. If an earlier method fills a blank, do not move to the next.
 
 1. Observe. Look at the code, logs and git history. Do not ask about what observation can reveal.
-2. Answer by proxy. If `~/.claude/bigdaddy/proxy-answers.md` exists, read it first. Otherwise read `references/proxy-answers.md`.
+2. Answer by proxy. Match each decision by repository, then personal preference, then bundled default. Ask on unresolved conflicts. Only save corrections explicitly meant for future use, scoped to the current repository unless the user specifies otherwise.
 3. Ask. Ask only about preferences and specifications, one to three questions at a time, each with a recommendation.
 
 The playbook is chosen by `route-playbook.sh` from options it builds each time from the poteto-mode list. The main model of the implementation session is chosen by `route-model.sh --session <playbook>`, and Jev is not called. Feature and Refactoring use `sonnet high`. The others use `opus medium`.
@@ -212,5 +212,5 @@ The pairs of model and effort are fixed to three.
 | Topic state | JSON in the final PR body | Parent only |
 | Head that passed isolated review | `<git-common-dir>/bigdaddy/review-stamps/<branch>`, and the commit status `bigdaddy/isolated-review` after the push | Child (`review-stamp.sh`) |
 | Decision record | The "判断の記録" section of the PR body | Child and parent |
-| Default proxy answers | `~/.claude/bigdaddy/proxy-answers.md`, or `references/proxy-answers.md` if it does not exist | User |
+| Default proxy answers | `~/.claude/bigdaddy/proxy-answers.md` with per-item fallback to `references/proxy-answers.md` | User |
 | Model table | `~/.claude/rules/pstack-models.md` | The user copies it with `cp` |

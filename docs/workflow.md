@@ -6,7 +6,11 @@ The rules and the skill roles from a request to a returned PR. The overview is i
 
 ```mermaid
 flowchart TD
-    U["Your request"] --> B["bigdaddy:briefing<br/>writes the brief"]
+    U["Your request"] --> W{"bigdaddy:briefing<br/>Small?"}
+    W -->|yes| X["Same session: implement, verify, follow repo rules"]
+    X -->|scope expands| B
+    X -->|verified| P1
+    W -->|no or unsure| B["Write the brief"]
     B -->|"a screen changes"| D["Make a screen design, you agree"]
     D --> N
     B -->|"state transitions change"| S["Make a state design, you agree"]
@@ -30,7 +34,7 @@ flowchart TD
 
 ## Rules
 
-- The front half (turning a request into a sufficient, essential brief) is `bigdaddy:briefing`. The back half (implementation) is pstack's `poteto-mode` in a separate session.
+- Small skips the handoff and plugin review. For Medium and Large, a separate session runs pstack’s `poteto-mode` for each brief.
 - Almost every pstack skill (all but `setup-pstack`) is `disable-model-invocation: true`, so the model cannot start it with the Skill tool. It reads `SKILL.md` with the Read tool and follows it. You type `/pstack:<name>`. bigdaddy skills and yomiyasu use the Skill tool.
 - For large work (two or more briefs), the parent cuts `topic/<slug>` from the default branch (for example main), and the child sessions merge their isolated-review-passed PRs into the topic themselves. When the parent cuts the topic, it opens a draft PR from the topic to the default branch. The dependencies of each brief (including briefs that touch the same file) go in the draft PR, and only briefs whose dependencies are all merged into the topic start. When all children are merged, the parent runs QA with an opus medium subagent. The parent writes the result and the children's "判断の記録" (decision records) into the draft PR and marks it ready. You check only that PR and merge it. With one brief, there is one PR to the default branch, and you merge it.
 - The items an implementation session asks you about are in one place, the "本人に必ず返すもの" section of `briefing` (merging to the default branch, writing to production data, external sends and feature flags the brief does not name, a change of direction). External sends and feature flags are decided when the brief is written.
@@ -50,7 +54,7 @@ briefing decides the main model of the implementation session from the recommend
 
 | skill | role |
 |---|---|
-| `briefing` | Front half. Takes a request in any form, fills the blanks of the brief by observation, proxy answers, then questions, finds the root cause with why-why analysis only when needed, and hands a brief for poteto-mode to another session. Writes no code. The default proxy answers are in `references/proxy-answers.md`. If `~/.claude/bigdaddy/proxy-answers.md` exists on your machine, it is read first |
+| `briefing` | Checks scope. For a brief, observes first, applies matching [proxy answers](../plugins/bigdaddy/skills/briefing/references/proxy-answers.md), then asks about remaining gaps |
 | `jev-gates` | Procedure for deciding branches, narrowing, and completion with Jev, and `scripts/jev.sh` |
 | `review-triage-loop` | Sorts external review findings with Jev and fixes them by raising them to design. Also sets the number and scope of isolated review rounds |
 | `agent-reasoning-playbook` | Checklist for reasoning, verification, decomposition, and metacognition |

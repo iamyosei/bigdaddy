@@ -9,7 +9,7 @@
     {
       "name": "bigdaddy",
       "source": "./plugins/bigdaddy",
-      "version": "0.18.0"
+      "version": "0.19.0"
     },
     {
       "name": "pstack",

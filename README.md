@@ -1,10 +1,12 @@
 # bigdaddy
 
-A Claude Code plugin, an agent workflow that wraps [pstack](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code). It turns a request into a brief, hands the brief to a separate session that runs pstack's `poteto-mode`, and carries the work to a pull request that has passed isolated review.
+A Claude Code plugin, an agent workflow that wraps [pstack](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code). It checks the scope of a request before deciding whether to hand it to a separate session.
 
 ## How it works
 
-1. `bigdaddy:briefing` takes the request and turns it into a brief that `poteto-mode` can start from.
+For a clear, reversible local edit you can verify directly (Small), the current session makes the change, checks it and opens a PR. Repository requirements still apply. If the scope grows or risk is unclear, follow the full workflow below.
+
+1. `bigdaddy:briefing` prepares one brief (Medium) or several (Large).
 2. A separate session runs `poteto-mode` on the brief and implements it.
 3. An agent other than the implementer reviews the diff in isolation.
 4. The reviewed diff becomes a pull request.
@@ -14,7 +16,7 @@ When there are two or more briefs, child PRs are collected on `topic/<slug>` and
 
 Four features set it apart.
 
-- Planning and implementation run in separate sessions. `briefing` only writes the brief and never writes code. The child session implements from the brief.
+- For Medium and Large, planning and implementation run in separate sessions. `briefing` only writes the brief and never writes code. The child session implements from the brief.
 - It limits when it asks you. It does not ask what observation and proxy answers can settle. Once implementation starts, it asks only about merging to the default branch, writing to production data, external sends and feature flags the brief does not name, and a change of direction.
 - Agents ask before merging to the default branch. A hook lets only reviewed heads merge into a topic.
 - A different agent from the implementer does the review. It never sees the implementer's reasoning, and from the second round on it reviews only the fixed diff.
@@ -46,7 +48,7 @@ For how the model table works, Jev (optional), and migrating from the earlier pr
 
 ## Usage
 
-Ask for work in Claude Code as you normally do. The SessionStart hook puts the briefing guidance into context, so `bigdaddy:briefing` takes the request. It writes a brief, hands it to an implementation session, and a pull request comes back after implementation and isolated review. You merge into the default branch.
+Ask for work in Claude Code as you normally do. The SessionStart hook puts the briefing guidance into context, so `bigdaddy:briefing` takes the request. You merge the resulting PR.
 
 - "Fix the slow query in the search API"
 - "Update the outdated steps in `docs/` to match the current implementation"
@@ -56,17 +58,17 @@ To use a pstack skill directly, type `/pstack:<name>`.
 ### When to use it
 
 - Good fit: a change you want as a reviewed PR. Bug investigation and fixes, new features, refactoring, and work that splits into several PRs.
-- Poor fit: answering a question or a one-line fix. Do those directly, without a brief.
+- Answer questions directly. A typo can be Small. A one-line authorization change always needs a brief.
 
 ### What you may be asked
 
-After the request, `briefing` asks about preferences and specs that observation cannot settle, one to three questions at a time, with a recommendation. Before it hands off, it asks you to confirm when its reading differs from your request, when a proxy decision would be costly to get wrong, or when a screen changes (it shows a screen design URL). Once implementation starts, you are asked only about the four items above.
+When preparing a brief, `briefing` asks about preferences and specs that observation cannot settle, one to three questions at a time, with a recommendation. Before it hands off, it asks you to confirm when its reading differs from your request, when a proxy decision would be costly to get wrong, or when a screen changes (it shows a screen design URL). Once implementation starts, you are asked only about the four items above.
 
 ## Contents
 
 | skill | role |
 |---|---|
-| `briefing` | Takes a request, turns it into a brief, and hands it to another session. Writes no code |
+| `briefing` | Checks scope and hands off work that needs a brief. Writes no code |
 | `jev-gates` | Procedure and scripts for deciding branches, narrowing, and completion with Jev |
 | `review-triage-loop` | Sorts external review findings and fixes them. Also sets the number and scope of isolated review rounds |
 | `agent-reasoning-playbook` | Checklist for reasoning, verification, decomposition, and metacognition |
