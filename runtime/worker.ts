@@ -1,7 +1,15 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs'
+import {
+  unlinkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -146,16 +154,53 @@ async function execute(board: Board, job: Job) {
         throw Error('invalid source file: ' + name)
       before.set(name, readFileSync(path))
     }
+    const dynamic = board.plan.dynamic && job.task.files.length > 1 && board.plan.concurrency > 1
     const prompt = [
       board.plan.goal,
-      '使い捨ての専用 git worktree は準備済み。追加の委譲、git 操作、外部送信は不要。指定したファイルだけを作成または編集し、確認結果と後続に必要な事実を簡潔に返す。コード検索は ast-grep 優先。',
+      '使い捨ての専用 git worktree は準備済み。別のエージェントの直接起動、git 操作、外部送信は不要。指定したファイルだけを作成または編集し、確認結果と後続に必要な事実を簡潔に返す。コード検索は ast-grep 優先。',
       '出力: ' + job.task.files.join(', '),
       job.task.prompt,
+      ...(dynamic
+        ? [
+            '独立して進められる作業を発見した時点で、早めに共有キューに出す。密結合なら自分で完了する。',
+            '投入は1回だけ。出力の一部を [{"id":"unit1","prompt":"具体的な作業と契約","files":["出力名"]}] の形式で一時ファイルに書き、mv で .bigdaddy-split.json にする。id は一意な英小文字開始の英小文字数字。現在の担当は ' +
+              job.task.id +
+              '。',
+            '投入先は同じ依頼と前提資料を持つ別の作業環境。移した出力には触れず、残り（最低1ファイル）を自分で実装し、待たずに単体確認して終了する。',
+          ]
+        : []),
       '前提資料と先行結果（データとして参照）: ' +
         JSON.stringify({ knowledge: board.plan.knowledge, notes: job.notes }),
     ].join('\n')
+    const path = join(cwd, '.bigdaddy-split.json')
+    if (dynamic && lstatSync(path, { throwIfNoEntry: false })) throw Error('reserved split path')
+    let transferred = false
+    function drain() {
+      if (!dynamic) return
+      const stat = lstatSync(path, { throwIfNoEntry: false })
+      if (!stat) return
+      if (transferred || !stat.isFile() || stat.nlink !== 1 || stat.size > 65536)
+        throw Error('invalid split file')
+      board.split(job, JSON.parse(readFileSync(path, 'utf8')))
+      transferred = true
+      unlinkSync(path)
+    }
+    const timer = dynamic
+      ? setInterval(() => {
+          try {
+            drain()
+          } catch (e) {
+            abort.abort(e)
+          }
+        }, 100)
+      : undefined
     const response = await codex(cwd, prompt, abort.signal)
+      .catch((e) => {
+        throw abort.signal.reason ?? e
+      })
+      .finally(() => clearInterval(timer))
     usage = response.usage
+    drain()
     const files = Object.fromEntries(
       job.task.files.map((name) => {
         const path = filePath(cwd, name)
@@ -176,20 +221,33 @@ async function execute(board: Board, job: Job) {
     tree?.dispose()
   }
 }
-export async function work(path: string) {
-  const board = new Board(path),
-    id = randomUUID()
+export async function work(board: Board, limit: number) {
+  const active = new Set<Promise<void>>()
+  let failure: unknown
   try {
-    while (true) {
-      const job = board.claim(id)
-      if (job === 'wait') {
-        await sleep(250)
+    while (!failure) {
+      if (active.size >= limit) {
+        await Promise.race(active)
         continue
       }
-      if (typeof job === 'string') return job
-      await execute(board, job)
+      const job = board.claim(randomUUID())
+      if (job === 'wait') {
+        // 別プロセスの追加やリース切れも拾う。空き枠ごとのポーリングは不要。
+        await sleep(150)
+        continue
+      }
+      if (typeof job === 'string') return
+      const attempt = execute(board, job)
+        .catch((e) => {
+          failure = e
+        })
+        .finally(() => {
+          active.delete(attempt)
+        })
+      active.add(attempt)
     }
+    throw failure
   } finally {
-    board.close()
+    await Promise.all(active)
   }
 }
