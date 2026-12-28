@@ -28,3 +28,17 @@ Up to two run at once. Each result line contains the zero-based command index, s
 Run `sh tests/codex/solo.sh` in the bigdaddy repository for offline tests.
 
 To compare five local test suites with the same commands and checkout, run `node tests/codex/benchmark.mjs` from the bigdaddy repository. It alternates serial and batched execution, three samples each, and prints elapsed milliseconds and stdout bytes. This offline measurement does not call a model or estimate token usage.
+
+## Share a screen design as one HTML file
+
+After installing the skill, use `node "$HOME/.codex/skills/bigdaddy/scripts/mockup.mjs" SOURCE_DIR v1.html "Title"` (adjust for a custom CODEX_HOME). Claude Code uses the same packer in the briefing skill. From the bigdaddy checkout, try the example with Node 22+.
+
+```sh
+node plugins/bigdaddy/skills/briefing/scripts/mockup.mjs tests/mockup/example inventory-v1.html "在庫検索"
+```
+
+The agent writes `body.html` as a body fragment and optionally `style.css` and `script.js` as plain CSS and browser JavaScript. Use inline SVG or data URLs. External dependencies, form submissions and network requests are restricted by the page policy. Use trusted code, fictional data and no secrets. This tool packages active HTML and does not sanitize untrusted content.
+
+Open the resulting file directly. Try search, filters, empty, loading and error states at mobile and desktop widths. Share the actual HTML file with a reviewer or use an approved project host. A file URL works only where the file is accessible. The tool never uploads anything. Give changes a new filename and record the agreed file and SHA-256 digest for QA. The output is created exclusively. No existing design is overwritten.
+
+Run `sh tests/mockup/run.sh` to check packaging offline.
