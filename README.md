@@ -28,11 +28,12 @@ codex plugin add pstack@bigdaddy
 codex plugin add yomiyasu@bigdaddy
 mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
 cp -R codex/bigdaddy "${CODEX_HOME:-$HOME/.codex}/skills/"
+cp plugins/bigdaddy/skills/briefing/scripts/mockup.mjs "${CODEX_HOME:-$HOME/.codex}/skills/bigdaddy/scripts/"
 ```
 
 Start a new chat and try `$bigdaddy Fix this README typo`. The skill uses the enabled Codex plugins and shares personal proxy answers with Claude. It does not depend on Claude hooks. Repeat the copy after updating the skill.
 
-For the optional Node.js helpers to prepare a request and run independent checks, see [Codex CLI examples](codex/README.md).
+[HTML mockups and CLI tools](codex/README.md)
 
 ## Claude Code install
 
@@ -71,7 +72,7 @@ To use a pstack skill directly, type `/pstack:<name>`.
 
 ### What you may be asked
 
-When preparing a brief, `briefing` asks about preferences and specs that observation cannot settle, one to three questions at a time, with a recommendation. Before it hands off, it asks you to confirm when its reading differs from your request, when a proxy decision would be costly to get wrong, or when a screen changes (it shows a screen design URL). Once implementation starts, you are asked only about the four items above.
+When preparing a brief, `briefing` asks about preferences and specs that observation cannot settle, one to three questions at a time, with a recommendation. Before it hands off, it asks you to confirm when its reading differs from your request, when a proxy decision would be costly to get wrong, or when a screen changes (it shows an HTML mockup or the project design). Once implementation starts, you are asked only about the four items above.
 
 ## Contents
 

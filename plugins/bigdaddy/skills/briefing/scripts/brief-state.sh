@@ -186,7 +186,7 @@ case "$cmd" in
         ;;
       none)
         if has_plain_heading "$tmp/body" "$heading"; then
-          fail1 "「## $heading」の行はあるが、マーカーが無い（古い節）。重複を作らないので足さない。マーカーを手で足してから使う"
+          fail1 "「## ${heading}」の行はあるが、マーカーが無い（古い節）。重複を作らないので足さない。マーカーを手で足してから使う"
         fi
         {
           cat "$tmp/body"
@@ -200,21 +200,21 @@ case "$cmd" in
         } > "$tmp/new.body"
         ;;
       *)
-        fail1 "「$heading」の節のマーカーが、ちょうど 1 組という形で無い（片方だけ、2 組以上、順序が逆）"
+        fail1 "「${heading}」の節のマーカーが、ちょうど 1 組という形で無い（片方だけ、2 組以上、順序が逆）"
         ;;
     esac
     gh_pr edit "$pr" --body-file "$tmp/new.body" >/dev/null || fail1 "gh pr edit が失敗した"
     read_body "$tmp/after"
     normalize "$tmp/new.body" > "$tmp/want.norm"
     normalize "$tmp/after" > "$tmp/got.norm"
-    cmp -s "$tmp/want.norm" "$tmp/got.norm" || fail1 "書いたあとの読み直しが一致しない（PR $pr の「$heading」の節を確かめる。再実行すると二重に足される）"
+    cmp -s "$tmp/want.norm" "$tmp/got.norm" || fail1 "書いたあとの読み直しが一致しない（PR $pr の「${heading}」の節を確かめる。再実行すると二重に足される）"
     set -- $(locate_section "$tmp/after" "$heading")
-    [ "$1" = ok ] || fail1 "書いたあとの本文で、「$heading」の節のマーカーが 1 組という形で無い"
+    [ "$1" = ok ] || fail1 "書いたあとの本文で、「${heading}」の節のマーカーが 1 組という形で無い"
     sed -n "$(($2 + 1)),$(($3 - 1))p" "$tmp/after" | tr -d '\r' > "$tmp/section"
     tr -d '\r' < "$tmp/content" > "$tmp/content.lf"
     awk 'NR == FNR { c[++n] = $0; next } { s[++m] = $0 }
       END { for (i = 1; i + n - 1 <= m; i++) { ok = 1; for (j = 1; j <= n; j++) if (s[i + j - 1] != c[j]) { ok = 0; break } if (ok) exit 0 } exit 1 }' \
-      "$tmp/content.lf" "$tmp/section" || fail1 "書いたあとの読み直しで、中身が「$heading」のマーカーの間に入っていない"
+      "$tmp/content.lf" "$tmp/section" || fail1 "書いたあとの読み直しで、中身が「${heading}」のマーカーの間に入っていない"
     ;;
   *)
     fail2 "知らないコマンド: $cmd"

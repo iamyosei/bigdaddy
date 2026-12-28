@@ -50,7 +50,7 @@ sequenceDiagram
     U->>P: Request
     P->>P: Fill the blanks by observing, answering by proxy, then asking
     opt The screen changes
-        P->>U: URL of the screen design
+        P->>U: Screen mockup
         U-->>P: Agreement
     end
     P->>P: Check the assessment with logic-audit
