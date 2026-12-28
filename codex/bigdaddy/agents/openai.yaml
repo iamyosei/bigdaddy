@@ -1,6 +1,6 @@
 interface:
   display_name: "bigdaddy"
-  short_description: "依頼の規模に合わせて代理判断、指示書作成、実装とレビューを進める"
-  default_prompt: "$bigdaddy で依頼の規模を判定し、必要な手順で進めてください。"
+  short_description: "同じ担当が実装と検証を進め、独立した調査だけ軽量モデルで補助する"
+  default_prompt: "$bigdaddy でこのセッションで依頼を進めてください。"
 policy:
   allow_implicit_invocation: false

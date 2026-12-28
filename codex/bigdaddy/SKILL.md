@@ -1,14 +1,13 @@
 ---
 name: bigdaddy
-description: Codex で bigdaddy の代理判断、規模判定、実装とレビューの手順を使いたいときに呼ぶ。bigdaddy 自体への質問や通常のコード相談は対象外。
+description: Codex で bigdaddy の代理判断、実装と検証、必要なレビューを進める。bigdaddy 自体への質問や通常のコード相談は対象外。
 ---
 
 # bigdaddy を Codex で使う
 
-利用者の依頼と作業先の AGENTS.md を優先する。以下は Claude Code 用の手順を Codex で実行する際の読み替え。プロジェクトに実装・レビュー手順がある場合は、その手順を使い、レビューを重ねない。
+利用者の指示と作業先の AGENTS.md・実装手順を優先し、レビューを重ねない。
 
-1. この skill に同梱の `scripts/resolve.sh bigdaddy` が返す場所をプラグインルートとし、`skills/briefing/SKILL.md` の「規模の判定」から始める。Small は同じセッションで検証まで進める。指示書だけの依頼なら作成で止める。
-2. 通常手順では briefing の参照先を相対パスで開く。個人の代理回答は Claude と同じ `~/.claude/bigdaddy/proxy-answers.md` を使う。Jev は任意。プレイブック一覧は `scripts/resolve.sh criteria` で取得する。pstack の場所は `scripts/resolve.sh pstack`、日本語の推敲が必要な場合の yomiyasu は `scripts/resolve.sh yomiyasu` 直下の SKILL.md を使う。
-3. Read / Skill はファイルの読解、AskUserQuestion は利用可能な質問ツールか会話に読み替える。Claude のモデル名や effort は指定せず、Codex のセッション設定を使う。
-4. 実装を依頼され、委譲できる場合は、別セッションの代わりに履歴を継承しない子エージェントに指示書、作業先、制約を渡す。複数なら依存順と worktree を守る。親への相談はエージェント間のメッセージを使う。委譲できない場合は次のチャットで使える指示書を返す。
-5. Claude の hook の発火を前提にしない。隔離レビューが必要なら、実装の経緯を渡さず独立したレビュアーに差分と受入条件を渡す。レビュー未実施を合格扱いしない。topic への統合はレビュー済みの head と CI を確認し、default branch のマージは本人の明示許可を要する。
+1. 規模を判定せず、このセッションで目的と成功条件を確認し、調査・判断・実装・検証・PR まで進める。指示書や別セッションへの引き渡しは明示依頼時だけ。指示書だけなら作成で止める。
+2. 同梱の `scripts/resolve.sh bigdaddy` が返す場所の `skills/briefing/SKILL.md` から必要な節だけ参照する。旧版の規模判定や自動委譲は使わない。「埋め方」「本人に必ず返すもの」、実装前の合意条件（画面・状態設計を含む）を守る。代理回答は `~/.claude/bigdaddy/proxy-answers.md`。Jev は任意。同じスクリプトの criteria で一覧、pstack と yomiyasu で各ルートを取得する。
+3. 独立したテストやビルドは先に実行し、待ち時間に他の作業を進める。委譲が許可され、独立した読み取り調査や大量の照合が本体作業と並行できる場合だけ、list_agent_models で gpt-6-luna を確認し、model を明示、fork_turns="none"、reasoning_effort="low" で同時に最大2人。対象・問い・制約・返す根拠だけ渡す。編集・外部送信・再委譲は禁止。結果は自分で検証する。軽量モデルを指定できない、短時間で済む、前提共有が重い場合は自分で進める。
+4. 目的が明白で局所的・可逆・直接検証可能な変更だけ独自レビューを省ける。認証・権限・決済・個人情報・永続化・削除・公開 API・外部送信・flag・画面や状態の変更・本人確認事項、影響不明時は隔離レビューを維持する。実装経緯を渡さず差分と受入条件で独立に確認し、軽量補助で代替しない。未実施は明記し、合格扱いしない。Claude hook に依存せず、topic 統合前にレビュー済み head と CI を確認する。default branch へのマージは本人の明示許可が必要。
