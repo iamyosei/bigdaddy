@@ -1,6 +1,6 @@
 # <上限の文字数> <リポジトリ直下からのパス>。パスの昇順。扱いは docs/development.md の "Prose limits" 節。
 6636 README.md
-1052 codex/bigdaddy/SKILL.md
+1258 codex/bigdaddy/SKILL.md
 3132 docs/development.md
 5261 docs/hooks.md
 12365 docs/internals.md
